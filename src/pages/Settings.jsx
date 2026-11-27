@@ -2164,7 +2164,6 @@ console.log("AUTOPAY ORDER ID:", subscription?.orderId);
   const teamPercentage = getPercentage(teamUsed, teamLimit, null);
   const contactAddon = billing?.addons?.contacts || {};
 const aiAddon = billing?.addons?.ai_chat || {};
-const pharmacyInvoiceAddon = billing?.addons?.pharmacy_invoice || {};
 const billingHistory = billing?.billingHistory || [];
 
   const purchasedAddonUsage = [];
@@ -2182,18 +2181,6 @@ if (whatsappAddon.enabled) {
   });
   }
   
-  if (pharmacyInvoiceAddon.enabled) {
-  purchasedAddonUsage.push({
-    id: "pharmacy_invoice",
-    title: "Pharmacy Invoice",
-    used: Number(pharmacyInvoiceAddon.used || 0),
-    limit: null,
-    remaining: pharmacyInvoiceAddon.remaining,
-    unit: "invoices",
-    unlimited: true,
-  });
-}
-
   // Extra Contacts Add-on
   if (Number(contactAddon?.quantity || 0) > 0) {
     const addonLimit =
@@ -2352,16 +2339,6 @@ if (whatsappAddon.enabled) {
       tone: "purple",
     },
 
-    {
-    id: "pharmacy_invoice",
-    title: "Pharmacy Invoice",
-    description: "Create and manage pharmacy invoices in your CRM.",
-    price: 1000,
-    addon: pharmacyInvoiceAddon,
-    icon: "▤",
-    enabled: true,
-    tone: "green",
-  },
   ];
 
   if (loading) {
@@ -2819,7 +2796,6 @@ if (whatsappAddon.enabled) {
             {addonCards.map((addon) => {
               
             const quantity = Number(addonQuantity[addon.id] || 1);
-              const isPharmacyInvoice = addon.id === "pharmacy_invoice";
               const isWhatsAppLeads = addon.id === "whatsapp_leads";
             const totalQuota = Number(addon.quota || 0) * quantity;
             const totalAmount = Number(addon.price || 0) * quantity;
@@ -2846,20 +2822,18 @@ if (whatsappAddon.enabled) {
                     ₹{Number(addon.price || 0).toLocaleString("en-IN")}
                   </strong>
                  <span>
-              {isPharmacyInvoice || isWhatsAppLeads
+              {isWhatsAppLeads
                 ? "/ month"
                 : "/ pack"}
             </span>
                 </div>
 
-                {!isPharmacyInvoice && (
-                  <div className="billing-addon-capacity">
-                    <strong>
-                      {Number(addon.quota || 0).toLocaleString("en-IN")}
-                    </strong>
-                    <span>additional {addon.unit || ""} per pack</span>
-                  </div>
-                )}
+                <div className="billing-addon-capacity">
+                  <strong>
+                    {Number(addon.quota || 0).toLocaleString("en-IN")}
+                  </strong>
+                  <span>additional {addon.unit || ""} per pack</span>
+                </div>
 
                 {isEnabled && (
                   <div className="billing-addon-current">
@@ -2870,49 +2844,45 @@ if (whatsappAddon.enabled) {
                   </div>
                 )}
 
-                {!isPharmacyInvoice && (
-                  <div className="billing-addon-period">
-                    <span>Quantity</span>
-                    <div className="billing-addon-quantity">
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(addon.id, quantity - 1)}
-                        disabled={quantity <= 1}
-                      >
-                        −
-                      </button>
-                      <strong>{quantity}</strong>
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(addon.id, quantity + 1)}
-                        disabled={quantity >= 10}
-                      >
-                        +
-                      </button>
-                    </div>
+                <div className="billing-addon-period">
+                  <span>Quantity</span>
+                  <div className="billing-addon-quantity">
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(addon.id, quantity - 1)}
+                      disabled={quantity <= 1}
+                    >
+                      −
+                    </button>
+                    <strong>{quantity}</strong>
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(addon.id, quantity + 1)}
+                      disabled={quantity >= 10}
+                    >
+                      +
+                    </button>
                   </div>
-                )}
+                </div>
 
                 <div className="billing-addon-total">
                   <span>Total capacity</span>
                   <strong>
-                    {isPharmacyInvoice
-                      ? "Unlimited"
-                      : `${(Number(addon.quota || 0) * quantity).toLocaleString("en-IN")} ${addon.unit || ""}`}
+                    {`${(Number(addon.quota || 0) * quantity).toLocaleString("en-IN")} ${addon.unit || ""}`}
                   </strong>
                 </div>
 
                 <div className="billing-addon-total">
                   <span>Amount</span>
                   <strong>
-                    ₹{(Number(addon.price || 0) * (isPharmacyInvoice ? 1 : quantity)).toLocaleString("en-IN")}
+                    ₹{(Number(addon.price || 0) * quantity).toLocaleString("en-IN")}
                   </strong>
                 </div>
 
                 <button
                   type="button"
                   className="billing-addon-button"
-                  onClick={() => startAddon(addon.id, isPharmacyInvoice ? 1 : quantity)}
+                  onClick={() => startAddon(addon.id, quantity)}
                   disabled={!isActive}
                 >
                   {!isActive
@@ -2962,24 +2932,13 @@ export default function Settings({
   user,
   billing,
   initialTab = "Business Profile",
+  showPharmacy = false,
 }) {
   const isHealthcare =
     String(user?.speciality || "")
       .trim()
       .toLowerCase() === "healthcare";
 
-  const pharmacyAddon = billing?.addons?.pharmacy_invoice;
-
-  const hasPharmacyAddon =
-    pharmacyAddon?.enabled === true &&
-    pharmacyAddon?.status === "active" &&
-    pharmacyAddon?.expiresAt &&
-    new Date(pharmacyAddon.expiresAt).getTime() > Date.now() &&
-    billing?.subscription?.status === "active" &&
-    billing?.subscription?.expiresAt &&
-    new Date(billing.subscription.expiresAt).getTime() > Date.now();
-  
-  
   const whatsappLeadsAddon = billing?.addons?.whatsapp_leads;
 
   const hasWhatsAppLeadsAddon =
@@ -3010,7 +2969,7 @@ export default function Settings({
 
     setActiveTab(
       visibleTabs.includes(requestedTab) &&
-  (requestedTab !== "Pharmacy" || hasPharmacyAddon) &&
+  (requestedTab !== "Pharmacy" || showPharmacy) &&
   (
     requestedTab !== "WhatsApp Lead Notifications" ||
     hasWhatsAppLeadsAddon
@@ -3020,7 +2979,7 @@ export default function Settings({
           ? "Business Profile"
           : visibleTabs[0] || ""
     );
-  }, [isHealthcare, initialTab, user, billing, hasPharmacyAddon, hasWhatsAppLeadsAddon]);
+  }, [isHealthcare, initialTab, user, billing, hasWhatsAppLeadsAddon, showPharmacy]);
 
   const renderContent = () => {
     switch (activeTab) {
@@ -3078,7 +3037,7 @@ export default function Settings({
         return <Services />;
 
       case "Pharmacy":
-        return hasPharmacyAddon ? <Pharmacy /> : null;
+        return showPharmacy ? <Pharmacy /> : null;
 
       case "Integrations":
         return <MetaIntegrationPanel />;
@@ -3108,7 +3067,7 @@ export default function Settings({
             
           const visibleItems = group.items.filter((item) => {
             if (item === "Pharmacy") {
-              return Boolean(hasPharmacyAddon);
+              return showPharmacy;
             }
 
             if (item === "WhatsApp Lead Notifications") {

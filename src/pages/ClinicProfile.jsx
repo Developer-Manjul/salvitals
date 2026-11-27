@@ -502,6 +502,11 @@ export default function ClinicProfile({ user, isHealthcare = false }) {
         "Your profile saved successfully."
       );
 
+      // Lets the Dashboard re-check speciality-based navigation.
+      window.dispatchEvent(
+        new Event("salevitals:profile-updated")
+      );
+
       setSaving(false);
     } catch (err) {
       console.error(

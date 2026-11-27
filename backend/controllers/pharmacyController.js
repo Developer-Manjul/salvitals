@@ -1,7 +1,6 @@
 
 const mongoose = require("mongoose");
 const PharmacyMedicine = require("../models/PharmacyMedicine");
-const User = require("../models/User");
 const {
   getWorkspaceContext,
   hasPermission,
@@ -45,46 +44,6 @@ const getOwnerId = (context) => context?.workspaceOwnerId;
 
 const isValidMedicineId = (id) =>
   mongoose.Types.ObjectId.isValid(id);
-
-const requireActivePharmacyAddon = async (ownerId, res) => {
-  const owner = await User.findById(ownerId)
-    .select("subscription addons.pharmacy_invoice")
-    .lean();
-
-  if (!owner) {
-    res.status(404).json({
-      success: false,
-      message: "Workspace owner not found.",
-    });
-    return false;
-  }
-
-  const subscription = owner.subscription || {};
-  const addon = owner.addons?.pharmacy_invoice || {};
-  const now = Date.now();
-
-  const subscriptionIsActive =
-    subscription.status === "active" &&
-    subscription.expiresAt &&
-    new Date(subscription.expiresAt).getTime() > now;
-
-  const addonIsActive =
-    addon.enabled === true &&
-    addon.expiresAt &&
-    new Date(addon.expiresAt).getTime() > now;
-
-  if (!subscriptionIsActive || !addonIsActive) {
-    res.status(403).json({
-      success: false,
-      message: !subscriptionIsActive
-        ? "Your CRM plan is inactive or expired. Please renew it to use Pharmacy."
-        : "Your Pharmacy Invoice add-on is inactive or expired. Please renew it to continue.",
-    });
-    return false;
-  }
-
-  return true;
-};
 
 // Supports frontend fields and Excel/CSV header variations.
 const getValue = (body, aliases) => {
@@ -295,8 +254,6 @@ exports.getMedicines = async (req, res) => {
 
     const ownerId = getOwnerId(context);
 
-    if (!(await requireActivePharmacyAddon(ownerId, res))) return;
-
     const medicines = await PharmacyMedicine.find({ userId: ownerId })
       .sort({ createdAt: -1 })
       .lean();
@@ -327,8 +284,6 @@ exports.createMedicine = async (req, res) => {
     }
 
     const ownerId = getOwnerId(context);
-
-    if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
     const normalized = normalizeMedicine(req.body);
 
@@ -368,8 +323,6 @@ exports.updateMedicine = async (req, res) => {
     }
 
     const ownerId = getOwnerId(context);
-
-    if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
     const { medicineId } = req.params;
 
@@ -427,8 +380,6 @@ exports.deleteMedicine = async (req, res) => {
 
     const ownerId = getOwnerId(context);
 
-    if (!(await requireActivePharmacyAddon(ownerId, res))) return;
-
     const { medicineId } = req.params;
 
     if (!isValidMedicineId(medicineId)) {
@@ -473,8 +424,6 @@ exports.importMedicines = async (req, res) => {
     }
 
     const ownerId = getOwnerId(context);
-
-    if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
     const medicines = req.body.medicines;
 

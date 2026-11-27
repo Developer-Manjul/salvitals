@@ -12,6 +12,7 @@ import FollowUps from "./FollowUps";
 import Calendar from "./Calendar";
 import Invoice from "./Invoice";
 import PharmacyInvoice from "./PharmacyInvoice";
+import Pharmacy from "../components/Pharmacy";
 import AIAssistant from "./AIAssistant";
 import MetaIntegrationPanel from "./MetaIntegrationPanel";
 
@@ -24,7 +25,7 @@ const navGroups = [
       ["Leads", "users"],
       ["Follow-ups", "calendar"],
       ["Ai Chat", "chat"],
-     ["Social Inbox", "message"],
+     ["Social Messages", "message"],
     ],
   },
   {
@@ -38,7 +39,7 @@ const navGroups = [
   {
     label: "Engage",
     items: [
-      ["WhatsApp", "whatsapp"],
+      ["WhatsApp Messages", "whatsapp"],
     ],
   },
   
@@ -46,6 +47,7 @@ const navGroups = [
     label: "Revenue",
     items: [
       ["Invoices", "invoice"],
+      ["Pharmacy Inventory", "pharmacy"],
       ["Pharmacy Invoice", "invoice"],
     ],
   },
@@ -64,15 +66,21 @@ const NAV_PERMISSIONS = {
   "Follow-ups": "followups.view",
   Chat: "ai.view",
   "Social Inbox": "inbox.view",
+  "Social Messages": "inbox.view",
   Contacts: "contacts.view",
   Calendar: "calendar.view",
   "AI Assistant": "ai.view",
   WhatsApp: "whatsapp.view",
+  "WhatsApp Messages": "whatsapp.view",
   Invoices: "invoices.view",
+  "Pharmacy Inventory": null,
   "Pharmacy Invoice": null,
   Integrations: "integrations.view",
   Settings: null,
 };
+
+// Visible only when the business speciality is Healthcare.
+const HEALTHCARE_ONLY_NAV = ["Pharmacy Inventory", "Pharmacy Invoice"];
 
 function normalizeSource(source = "") {
   const value = String(source || "").trim().toLowerCase();
@@ -399,6 +407,13 @@ function Icon({ name, size = 18 }) {
       <>
         <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
         <path d="M9 8h6M9 12h6" />
+      </>
+    ),
+
+    pharmacy: (
+      <>
+        <path d="m10.5 20.5 10-10a4.95 4.95 0 0 0-7-7l-10 10a4.95 4.95 0 0 0 7 7Z" />
+        <path d="m8.5 8.5 7 7" />
       </>
     ),
 
@@ -756,6 +771,10 @@ export default function Dashboard() {
   const [billingLoading, setBillingLoading] =
     useState(true);
 
+  // The workspace owner's speciality, as returned by the profile API.
+  const [workspaceSpeciality, setWorkspaceSpeciality] =
+    useState(null);
+
   useEffect(() => {
     // This is an SPA: let Leads.jsx restore the selected row after React renders,
     // rather than allowing the browser's native scroll restoration to jump first.
@@ -908,6 +927,50 @@ export default function Dashboard() {
       setBillingLoading(false);
     }
   };
+
+  const loadWorkspaceSpeciality = async () => {
+    const token = getAuthToken();
+
+    if (!token) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        buildApiUrl("/api/auth/profile"),
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        setWorkspaceSpeciality(data.workspace?.speciality ?? null);
+      }
+    } catch (error) {
+      console.error("LOAD WORKSPACE SPECIALITY ERROR:", error);
+    }
+  };
+
+  useEffect(() => {
+    loadWorkspaceSpeciality();
+
+    window.addEventListener(
+      "salevitals:profile-updated",
+      loadWorkspaceSpeciality
+    );
+
+    return () => {
+      window.removeEventListener(
+        "salevitals:profile-updated",
+        loadWorkspaceSpeciality
+      );
+    };
+  }, []);
 
   const getLeadReadStorageKey = () => {
     let currentUser = null;
@@ -1305,33 +1368,25 @@ export default function Dashboard() {
     !permission ||
     userPermissions.includes(permission);
 
+  // Until the profile loads, only an owner's saved speciality can be trusted:
+  // a team member's own record does not hold the business speciality.
+  const isHealthcareBusiness =
+    String(
+      workspaceSpeciality ??
+      (user?.workspaceOwner ? "" : user?.speciality) ??
+      ""
+    )
+      .trim()
+      .toLowerCase() === "healthcare";
+
   const canAccessNav = (name) =>
+    (!HEALTHCARE_ONLY_NAV.includes(name) || isHealthcareBusiness) &&
     hasPermission(NAV_PERMISSIONS[name]);
-
-  const hasActivePharmacyAddon = () => {
-    const addon = billing?.addons?.pharmacy_invoice;
-
-    return (
-        addon?.enabled === true &&
-        addon?.status === "active" &&
-        addon?.expiresAt &&
-        new Date(addon.expiresAt).getTime() > Date.now() &&
-        billing?.subscription?.status === "active" &&
-        billing?.subscription?.expiresAt &&
-        new Date(billing.subscription.expiresAt).getTime() > Date.now()
-    );
-};
 
   const visibleNavGroups = navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter(([name]) => {
-        if (name === "Pharmacy Invoice") {
-            return hasActivePharmacyAddon();
-        }
-
-        return canAccessNav(name);
-    }),
+      items: group.items.filter(([name]) => canAccessNav(name)),
     }))
     .filter((group) => group.items.length > 0);
 
@@ -1467,286 +1522,160 @@ export default function Dashboard() {
     if (!canAccessNav(active)) {
       setActive("Dashboard");
     }
-  }, [active, user?.permissions, user?.isOwner]);
+  }, [active, user?.permissions, user?.isOwner, isHealthcareBusiness]);
 
-  function ComingSoonPage({ type = "WhatsApp" }) {
-    const isWhatsApp = type === "WhatsApp";
-
-    const title = isWhatsApp
-      ? "WhatsApp Integration"
-      : "Integrations";
-
+  function ComingSoonPage({ type = "WhatsApp Messages" }) {
+    const isWhatsApp = type === "WhatsApp Messages";
+    const title = isWhatsApp ? "WhatsApp Messages" : "Social Messages";
+    const accent = isWhatsApp ? "#0ca678" : "#6658e8";
+    const accentSoft = isWhatsApp ? "#e8fbf4" : "#f1efff";
     const description = isWhatsApp
-      ? "We are building a powerful WhatsApp integration to help you manage lead conversations, follow-ups and customer communication in one place."
-      : "We are connecting more powerful tools to help you bring your business data, leads and workflows together in one place.";
-
+      ? "Your WhatsApp conversations, all in one place. We’re building a smarter way to manage customer messages directly from your SaleVitals workspace."
+      : "Manage your Facebook and Instagram conversations from one unified inbox. Social messaging is coming soon to SaleVitals.";
     const features = isWhatsApp
       ? [
-        "Send & receive WhatsApp messages",
-        "Auto-create leads from WhatsApp chats",
-        "Manage conversations inside CRM",
-        "Use templates and quick replies",
-        "Track message history and engagement",
-      ]
+          ["All WhatsApp Chats", "message"],
+          ["Conversation History", "calendar"],
+          ["Customer Management", "users"],
+          ["CRM Integration", "report"],
+        ]
       : [
-        "Connect your favorite business tools",
-        "Sync leads and customer data",
-        "Automate your daily workflows",
-        "Keep everything connected in one workspace",
-        "More integrations are coming soon",
-      ];
+          ["Unified Inbox", "message"],
+          ["Customer Conversations", "users"],
+          ["Faster Responses", "spark"],
+          ["Organized & Centralized", "integration"],
+        ];
 
     return (
-      <section
-        className="dash-coming-soon"
-        style={{
-          minHeight: "calc(100vh - 170px)",
-          padding: "18px 0 50px",
-        }}
-      >
-        <div
-          style={{
-            background: "#fff",
-            border: "1px solid #e3ecec",
-            borderRadius: 24,
-            minHeight: 570,
-            overflow: "hidden",
-            position: "relative",
-            boxShadow: "0 10px 35px rgba(0,101,106,.06)",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              width: 420,
-              height: 420,
-              borderRadius: "50%",
-              background: "radial-gradient(circle, rgba(0,101,106,.12), rgba(0,101,106,0) 68%)",
-              right: 70,
-              top: 65,
-              pointerEvents: "none",
-            }}
-          />
+      <section className="sv-coming-page">
+        <style>{`
+          .sv-coming-page { width:100%; padding:18px 0 42px; }
+          .sv-coming-card { position:relative; display:grid; grid-template-columns:minmax(0,1.05fr) minmax(360px,.95fr); align-items:center; gap:24px; min-height:430px; padding:42px 46px; overflow:hidden; border:1px solid ${isWhatsApp ? "#d7f0e7" : "#e5e0ff"}; border-radius:26px; background:linear-gradient(115deg, #fff 0%, ${isWhatsApp ? "#f7fffb" : "#fcfbff"} 100%); box-shadow:0 12px 34px rgba(25,45,75,.055); }
+          .sv-coming-card:before { content:""; position:absolute; width:390px; height:390px; right:2%; top:50%; transform:translateY(-50%); border-radius:50%; background:radial-gradient(circle, ${isWhatsApp ? "rgba(16,185,129,.15)" : "rgba(124,92,255,.15)"} 0%, transparent 70%); pointer-events:none; }
+          .sv-coming-copy,.sv-coming-preview { position:relative; z-index:1; }
+          .sv-coming-brandrow { display:flex; align-items:center; flex-wrap:wrap; gap:13px; margin-bottom:22px; }
+          .sv-coming-platforms { display:flex; align-items:center; gap:7px; }
+          .sv-platform-icon { width:43px; height:43px; display:inline-flex; align-items:center; justify-content:center; border-radius:13px; color:#fff; font-size:21px; font-weight:900; box-shadow:0 6px 15px rgba(20,35,70,.12); }
+          .sv-platform-icon.wa { border-radius:50%; background:#20bf68; font-size:23px; }
+          .sv-platform-icon.ig { background:linear-gradient(135deg,#7655e8,#e44891,#ff9b42); }
+          .sv-platform-icon.fb { background:#1877f2; }
+          .sv-coming-pill { display:inline-flex; align-items:center; gap:8px; padding:9px 15px; border-radius:999px; background:#fff2d8; color:#b94c0a; font-size:13px; font-weight:850; white-space:nowrap; }
+          .sv-coming-title { margin:0; color:#14213d; font-size:clamp(31px,3.5vw,46px); line-height:1.08; letter-spacing:-1.7px; font-weight:850; }
+          .sv-coming-description { max-width:650px; margin:17px 0 22px; color:#52627a; font-size:15px; line-height:1.75; }
+          .sv-coming-features { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:11px; margin-top:22px; }
+          .sv-coming-feature { min-height:104px; padding:13px 9px 12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; text-align:center; border:1px solid ${isWhatsApp ? "#d4eee4" : "#e3defe"}; border-radius:17px; background:rgba(255,255,255,.82); color:#172644; font-size:12px; font-weight:800; line-height:1.35; }
+          .sv-coming-feature-icon { color:${accent}; }
+          .sv-coming-note { display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; padding:10px 16px; border:1px solid #ffdfaa; border-radius:999px; background:#fffaf0; color:#40506a; font-size:13px; }
+          .sv-coming-note strong { color:#192b49; }
+          .sv-coming-note-icon { color:#ed8500; font-size:18px; }
+          .sv-coming-preview { min-height:330px; display:flex; align-items:center; justify-content:center; }
+          .sv-preview-window { position:relative; width:min(100%,470px); height:285px; border:1px solid ${isWhatsApp ? "#a8e5d0" : "#c9c1ff"}; border-radius:25px; background:#fff; box-shadow:0 22px 45px rgba(63,74,130,.15); overflow:visible; transform:perspective(1000px) rotateY(-4deg); }
+          .sv-preview-top { height:42px; display:flex; align-items:center; gap:7px; padding:0 16px; border-radius:24px 24px 0 0; background:${isWhatsApp ? "linear-gradient(90deg,#079b72,#24c58b)" : "linear-gradient(90deg,#6557e9,#9b78f4)"}; }
+          .sv-preview-dot { width:8px; height:8px; border-radius:50%; background:rgba(255,255,255,.78); }
+          .sv-preview-body { height:calc(100% - 42px); display:grid; grid-template-columns:37% 63%; overflow:hidden; border-radius:0 0 24px 24px; background:#fbfcff; }
+          .sv-preview-list { padding:13px 10px; border-right:1px solid #edf0f5; background:#fff; }
+          .sv-preview-person { display:flex; align-items:center; gap:8px; margin:7px 0 15px; }
+          .sv-preview-avatar { width:24px; height:24px; flex:0 0 24px; border-radius:50%; background:${isWhatsApp ? "#b9f0dc" : "#e6e1ff"}; }
+          .sv-preview-lines { flex:1; }
+          .sv-preview-lines i { display:block; height:6px; margin:4px 0; border-radius:8px; background:#e7ebf3; }
+          .sv-preview-lines i:last-child { width:62%; }
+          .sv-preview-chat { padding:17px 15px; position:relative; }
+          .sv-preview-chatline { width:70%; height:25px; margin:8px 0 13px; border-radius:10px 10px 10px 3px; background:#edf0fa; }
+          .sv-preview-chatline.right { width:57%; margin-left:auto; border-radius:10px 10px 3px 10px; background:${isWhatsApp ? "#c9f3df" : "#e5ddff"}; }
+          .sv-preview-lock { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,.34); }
+          .sv-preview-lockbox { width:205px; padding:18px 15px 16px; text-align:center; border:1px solid rgba(255,255,255,.9); border-radius:22px; background:rgba(255,255,255,.9); box-shadow:0 12px 35px rgba(42,54,95,.14); backdrop-filter:blur(8px); }
+          .sv-preview-lockicon { width:48px; height:48px; margin:0 auto 8px; display:flex; align-items:center; justify-content:center; border-radius:15px; color:${accent}; background:${accentSoft}; }
+          .sv-preview-lockbox strong { display:block; color:#172644; font-size:19px; }
+          .sv-preview-lockbox small { display:block; margin-top:5px; color:#77849a; font-size:11px; }
+          .sv-preview-float { position:absolute; z-index:2; display:flex; align-items:center; gap:8px; padding:9px 12px; border:1px solid #e8edf3; border-radius:12px; background:#fff; box-shadow:0 8px 22px rgba(20,35,60,.1); color:#263650; font-size:10px; font-weight:850; white-space:nowrap; }
+          .sv-preview-float.one { top:65px; left:-25px; }
+          .sv-preview-float.two { bottom:48px; right:-22px; }
+          .sv-preview-float span { width:25px; height:25px; display:flex; align-items:center; justify-content:center; border-radius:8px; color:${accent}; background:${accentSoft}; }
+          @media(max-width:1050px) { .sv-coming-card { grid-template-columns:1fr; padding:34px; } .sv-coming-preview { min-height:300px; } .sv-preview-window { max-width:500px; } }
+          @media(max-width:600px) { .sv-coming-page { padding:8px 0 25px; } .sv-coming-card { padding:25px 19px 20px; min-height:0; border-radius:19px; gap:4px; } .sv-coming-brandrow { gap:9px; margin-bottom:17px; } .sv-platform-icon { width:36px; height:36px; border-radius:11px; } .sv-coming-pill { padding:8px 11px; font-size:11px; } .sv-coming-title { font-size:31px; letter-spacing:-1px; } .sv-coming-description { font-size:13px; margin:13px 0 16px; } .sv-coming-features { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:16px; } .sv-coming-feature { min-height:91px; font-size:11px; } .sv-coming-note { border-radius:14px; font-size:11px; line-height:1.5; margin-top:15px; } .sv-coming-preview { min-height:255px; padding:15px 7px 8px; } .sv-preview-window { height:220px; transform:none; } .sv-preview-float.one { left:-5px; top:5px; } .sv-preview-float.two { right:-5px; bottom:5px; } .sv-preview-lockbox { width:165px; padding:13px 10px; } .sv-preview-lockbox strong { font-size:16px; } }
+        `}</style>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 0.95fr",
-              minHeight: 570,
-              alignItems: "center",
-              position: "relative",
-              zIndex: 1,
-            }}
-          >
-            <div
-              style={{
-                padding: "58px 42px 58px 48px",
-                maxWidth: 690,
-              }}
-            >
-              <div
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "8px 14px",
-                  borderRadius: 999,
-                  background: "#e6f4f4",
-                  color: "#00656A",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  letterSpacing: ".04em",
-                  marginBottom: 22,
-                }}
-              >
-                <span>🚀</span>
-                COMING SOON
-              </div>
-
-              <h1
-                style={{
-                  margin: 0,
-                  color: "#172033",
-                  fontSize: "clamp(32px, 4vw, 52px)",
-                  lineHeight: 1.08,
-                  fontWeight: 800,
-                  letterSpacing: "-.04em",
-                }}
-              >
-                {title}
-              </h1>
-
-              <p
-                style={{
-                  margin: "18px 0 28px",
-                  color: "#66758a",
-                  fontSize: 16,
-                  lineHeight: 1.75,
-                  maxWidth: 610,
-                }}
-              >
-                {description}
-              </p>
-
-              <div
-                style={{
-                  display: "grid",
-                  gap: 13,
-                  marginBottom: 32,
-                }}
-              >
-                {features.map((feature) => (
-                  <div
-                    key={feature}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 12,
-                      color: "#344054",
-                      fontSize: 14,
-                      fontWeight: 600,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 22,
-                        height: 22,
-                        minWidth: 22,
-                        borderRadius: "50%",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        background: "#dff7e9",
-                        color: "#16a05d",
-                        fontSize: 13,
-                        fontWeight: 900,
-                      }}
-                    >
-                      ✓
-                    </span>
-                    {feature}
-                  </div>
-                ))}
-              </div>
-
+        <div className="sv-coming-card">
+          <div className="sv-coming-copy">
+            <div className="sv-coming-brandrow">
+              {isWhatsApp ? (
+                <div className="sv-coming-platforms">
+                  <span className="sv-platform-icon wa"><Icon name="whatsapp" size={25} /></span>
+                </div>
+              ) : (
+                <div className="sv-coming-platforms">
+                  <span className="sv-platform-icon ig">◎</span>
+                  <span className="sv-platform-icon fb">f</span>
+                </div>
+              )}
+              <h1 className="sv-coming-title">{title}</h1>
+              <span className="sv-coming-pill"><Icon name="spark" size={15} /> Coming Soon</span>
             </div>
 
-            <div
-              style={{
-                minHeight: 500,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                position: "relative",
-              }}
-            >
-              <div
-                style={{
-                  width: 310,
-                  height: 310,
-                  borderRadius: "50%",
-                  border: "1px dashed rgba(0,101,106,.24)",
-                  position: "relative",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <div
-                  style={{
-                    width: 170,
-                    height: 170,
-                    borderRadius: 36,
-                    background: "linear-gradient(145deg, #25d366, #16a05a)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#fff",
-                    boxShadow: "0 22px 55px rgba(0,101,106,.24)",
-                  }}
-                >
-                  <Icon name={isWhatsApp ? "whatsapp" : "integration"} size={76} />
-                </div>
+            <p className="sv-coming-description">{description}</p>
 
-                {[
-                  ["Auto Capture", "users", { top: 8, left: -35 }],
-                  ["Follow-ups", "calendar", { bottom: 12, left: -45 }],
-                  ["Track & Analyze", "report", { bottom: 18, right: -55 }],
-                  ["Coming Soon", "spark", { top: 8, right: -48 }],
-                ].map(([label, icon, position]) => (
-                  <div
-                    key={label}
-                    style={{
-                      position: "absolute",
-                      ...position,
-                      background: "#fff",
-                      border: "1px solid #e6eeee",
-                      borderRadius: 14,
-                      padding: "11px 14px",
-                      minWidth: 118,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 9,
-                      boxShadow: "0 10px 25px rgba(15,23,42,.08)",
-                      color: "#253047",
-                      fontSize: 11,
-                      fontWeight: 800,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 9,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        background: "#e6f4f4",
-                        color: "#00656A",
-                      }}
-                    >
-                      <Icon name={icon} size={15} />
-                    </span>
-                    {label}
-                  </div>
-                ))}
+            <div className="sv-coming-features">
+              {features.map(([feature, icon]) => (
+                <div className="sv-coming-feature" key={feature}>
+                  <Icon className="sv-coming-feature-icon" name={icon} size={29} />
+                  <span>{feature}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="sv-coming-note">
+              <span className="sv-coming-note-icon"><Icon name="bell" size={19} /></span>
+              <strong>We’re working on it!</strong>
+              <span>Stay tuned for the launch.</span>
+            </div>
+          </div>
+
+          <div className="sv-coming-preview">
+            <div className="sv-preview-window">
+              <div className="sv-preview-top">
+                <span className="sv-preview-dot" /><span className="sv-preview-dot" /><span className="sv-preview-dot" />
               </div>
+              <div className="sv-preview-body">
+                <div className="sv-preview-list">
+                  {[1, 2, 3, 4].map((item) => (
+                    <div className="sv-preview-person" key={item}>
+                      <span className="sv-preview-avatar" />
+                      <span className="sv-preview-lines"><i /><i /></span>
+                    </div>
+                  ))}
+                </div>
+                <div className="sv-preview-chat">
+                  <div className="sv-preview-chatline" />
+                  <div className="sv-preview-chatline right" />
+                  <div className="sv-preview-chatline" />
+                  <div className="sv-preview-chatline right" />
+                </div>
+              </div>
+              <div className="sv-preview-lock">
+                <div className="sv-preview-lockbox">
+                  <div className="sv-preview-lockicon"><Icon name="check" size={27} /></div>
+                  <strong>Coming Soon</strong>
+                  <small>This feature is under development</small>
+                </div>
+              </div>
+              <div className="sv-preview-float one"><span><Icon name="message" size={14} /></span> Unified Inbox</div>
+              <div className="sv-preview-float two"><span><Icon name="users" size={14} /></span> Customer Chats</div>
             </div>
           </div>
         </div>
-
-        <style>{`
-        @media (max-width: 900px) {
-          .dash-coming-soon > div > div {
-            grid-template-columns: 1fr !important;
-          }
-          .dash-coming-soon > div > div > div:last-child {
-            min-height: 360px !important;
-            padding-bottom: 40px;
-          }
-        }
-
-        @media (max-width: 560px) {
-          .dash-coming-soon {
-            padding-top: 8px !important;
-          }
-          .dash-coming-soon > div {
-            border-radius: 18px !important;
-          }
-          .dash-coming-soon > div > div > div:first-child {
-            padding: 38px 24px 20px !important;
-          }
-          .dash-coming-soon > div > div > div:last-child {
-            transform: scale(.82);
-            margin-top: -25px;
-          }
-        }
-      `}</style>
       </section>
     );
   }
 
   const renderDashboardSection = () => {
+    if (active === "Social Messages") {
+      return <ComingSoonPage type="Social Messages" />;
+    }
+
+    if (active === "WhatsApp Messages") {
+      return <ComingSoonPage type="WhatsApp Messages" />;
+    }
+
     if (active === "WhatsApp") {
   return <WhatsAppInbox key="whatsapp-inbox" />;
 }
@@ -1761,6 +1690,7 @@ export default function Dashboard() {
       user={user}
       billing={billing}
       initialTab={settingsTab}
+      showPharmacy={isHealthcareBusiness}
     />
   );
 }
@@ -1868,7 +1798,11 @@ export default function Dashboard() {
       return <Invoice />;
     }
 
-    if (active === "Pharmacy Invoice") {
+    if (active === "Pharmacy Inventory" && isHealthcareBusiness) {
+      return <Pharmacy />;
+    }
+
+    if (active === "Pharmacy Invoice" && isHealthcareBusiness) {
       return <PharmacyInvoice />;
   }
 

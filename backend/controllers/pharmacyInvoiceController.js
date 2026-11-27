@@ -19,46 +19,6 @@ const {
 
 const getOwnerId = (context) => context?.workspaceOwnerId;
 
-const requireActivePharmacyAddon = async (ownerId, res) => {
-    const owner = await User.findById(ownerId)
-        .select("subscription addons.pharmacy_invoice")
-        .lean();
-
-    if (!owner) {
-        res.status(404).json({
-            success: false,
-            message: "Workspace owner not found.",
-        });
-        return false;
-    }
-
-    const subscription = owner.subscription || {};
-    const addon = owner.addons?.pharmacy_invoice || {};
-    const now = Date.now();
-
-    const subscriptionIsActive =
-        subscription.status === "active" &&
-        subscription.expiresAt &&
-        new Date(subscription.expiresAt).getTime() > now;
-
-    const addonIsActive =
-        addon.enabled === true &&
-        addon.expiresAt &&
-        new Date(addon.expiresAt).getTime() > now;
-
-    if (!subscriptionIsActive || !addonIsActive) {
-        res.status(403).json({
-            success: false,
-            message: !subscriptionIsActive
-                ? "Your CRM plan is inactive or expired. Please renew it to use Pharmacy Invoice."
-                : "Your Pharmacy Invoice add-on is inactive or expired. Please renew it to continue.",
-        });
-        return false;
-    }
-
-    return true;
-};
-
 const requirePermission = (context, permission, res) => {
     if (!context) {
         res.status(401).json({
@@ -477,8 +437,6 @@ exports.getInvoiceById = async (req, res) => {
 
         const ownerId = getOwnerId(context);
 
-        if (!(await requireActivePharmacyAddon(ownerId, res))) return;
-
         const invoice = await getInvoiceForOwner(
             req.params.invoiceId,
             ownerId
@@ -518,8 +476,6 @@ exports.createInvoice = async (req, res) => {
         if (!requirePermission(context, "pharmacy.create", res)) return;
 
         const ownerId = getOwnerId(context);
-
-        if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
         const {
             customerName,
@@ -740,8 +696,6 @@ exports.updateInvoice = async (req, res) => {
         if (!requirePermission(context, "pharmacy.edit", res)) return;
 
         const ownerId = getOwnerId(context);
-
-        if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
         let updatedInvoice;
 
@@ -989,8 +943,6 @@ exports.deleteInvoice = async (req, res) => {
         if (!requirePermission(context, "pharmacy.delete", res)) return;
 
         const ownerId = getOwnerId(context);
-
-       if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
         await session.withTransaction(async () => {
             const invoice = await getInvoiceForOwner(
@@ -1552,8 +1504,6 @@ exports.downloadInvoicePDF = async (req, res) => {
 
         const ownerId = getOwnerId(context);
 
-        if (!(await requireActivePharmacyAddon(ownerId, res))) return;
-
         const invoice = await getInvoiceForOwner(
             req.params.invoiceId,
             ownerId
@@ -1605,8 +1555,6 @@ exports.sendInvoiceToWhatsApp = async (req, res) => {
         if (!requirePermission(context, "pharmacy.view", res)) return;
 
         const ownerId = getOwnerId(context);
-
-        if (!(await requireActivePharmacyAddon(ownerId, res))) return;
 
         const invoice = await getInvoiceForOwner(
             req.params.invoiceId,

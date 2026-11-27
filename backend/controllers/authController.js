@@ -3396,6 +3396,13 @@ exports.getProfile = async (req, res) => {
 
 
 
+    // Team members have no business speciality of their own.
+    const workspaceOwner = user.workspaceOwner
+      ? await User.findById(user.workspaceOwner)
+        .select("speciality")
+        .lean()
+      : user;
+
     const responseUser = formatUserResponse(
 
       user,
@@ -3427,6 +3434,8 @@ exports.getProfile = async (req, res) => {
 
 
         isOwner: !user.workspaceOwner,
+
+        speciality: workspaceOwner?.speciality || "",
 
 
 
