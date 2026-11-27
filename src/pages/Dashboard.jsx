@@ -3,6 +3,10 @@ import "../styles/dashboard.scss";
 import "../styles/dashboard-layout.scss";
 import "../styles/followup-alert.scss";
 import { buildApiUrl } from "../config/api";
+import {
+  FOLLOW_UPS_CHANGED_EVENT,
+  summarizePendingFollowUps,
+} from "../utils/followUpLifecycle";
 import Settings from "./Settings";
 import Leads from "./Leads";
 import LeadDetails from "./LeadDetails";
@@ -507,6 +511,26 @@ function getInitials(name = "") {
   );
 }
 
+// The widget and dashboard card list only follow-ups that are due now.
+function followUpTimeLabel(item) {
+  const date = new Date(item.date);
+  const time = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(date);
+
+  if (!item.carriedOver) return time;
+
+  return `${new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short" }).format(date)}, ${time}`;
+}
+
+function followUpLateLabel(item) {
+  if (item.bucket === "overdue") return "Overdue";
+  return item.carriedOver ? "Carried over" : "";
+}
+
+// Changes when a follow-up is rescheduled, so it can show again after closing.
+function followUpDismissKey(item) {
+  return `${item._id}:${item.date}`;
+}
+
 function ActualDashboardContent({ user, dashboardLeads, dashboardData, todayFollowUps, onNavigate, onAddLead }) {
   const firstName = user?.name ? user.name.trim() : "there";
   const greeting = getGreeting();
@@ -608,8 +632,8 @@ function ActualDashboardContent({ user, dashboardLeads, dashboardData, todayFoll
         <section className="dash-card">
           <div className="dash-card-head"><div><h2>Today’s follow-ups</h2><p>Keep your pipeline moving</p></div><button className="dash-card-action" type="button" onClick={() => onNavigate("Calendar")}>Calendar <Icon name="arrow" size={14} /></button></div>
           <div className="dash-follow-list">
-            {visibleFollowUps.length === 0 ? <p className="dash-notification-empty">No pending follow-ups today</p> : visibleFollowUps.map((item) => <div className="dash-follow" key={String(item._id)}>
-              <span className={`dash-priority ${String(item.priority || "medium").toLowerCase()}`} /><Avatar initials={getInitials(item.leadName)} /><div className="grow"><strong>{item.leadName}</strong><span>{item.purpose}</span><small>{new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date(item.date))}</small></div><button type="button" className="dash-more" onClick={() => onNavigate("Follow-ups")}>•••</button>
+            {visibleFollowUps.length === 0 ? <p className="dash-notification-empty">No pending follow-ups today</p> : visibleFollowUps.map((item) => <div className={`dash-follow ${followUpLateLabel(item) ? "overdue" : ""}`} key={String(item._id)}>
+              <span className={`dash-priority ${String(item.priority || "medium").toLowerCase()}`} /><Avatar initials={getInitials(item.leadName)} /><div className="grow"><strong>{item.leadName}</strong><span>{item.purpose}</span><small>{followUpLateLabel(item) ? `${followUpLateLabel(item)} · ` : ""}{followUpTimeLabel(item)}</small></div><button type="button" className="dash-more" onClick={() => onNavigate("Follow-ups")}>•••</button>
             </div>)}
           </div>
           <button className="dash-full-btn" type="button" onClick={() => onNavigate("Follow-ups")}>View all follow-ups <Icon name="arrow" size={15} /></button>
@@ -649,12 +673,13 @@ function TodayFollowUpPopup({ items, minimized, onOpen, onMinimize, onClose, onR
         <>
           <div className="today-followup-popup-list">
             {items.map((item) => (
-              <button type="button" className="today-followup-popup-item" key={String(item._id)} onClick={() => onOpen(item)}>
+              <button type="button" className={`today-followup-popup-item ${followUpLateLabel(item) ? "overdue" : ""}`} key={String(item._id)} onClick={() => onOpen(item)}>
                 <span className="today-followup-time">
-                  {new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date(item.date))}
+                  {followUpTimeLabel(item)}
                 </span>
                 <span className="today-followup-item-body">
                   <strong>{item.leadName}</strong>
+                  {followUpLateLabel(item) && <span className="today-followup-late">{followUpLateLabel(item)}</span>}
                   <small>{item.purpose}</small>
                   {item.service && <em>{item.service}</em>}
                 </span>
@@ -1041,18 +1066,6 @@ export default function Dashboard() {
     );
   };
 
-  const isTodayDate = (value) => {
-    const date = new Date(value);
-    const today = new Date();
-    if (Number.isNaN(date.getTime())) return false;
-    return date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth() && date.getDate() === today.getDate();
-  };
-
-  const isCompletedFollowUp = (followUp) => {
-    const status = String(followUp?.status || "Scheduled").toLowerCase();
-    return status === "completed" || status === "complete" || status === "done";
-  };
-
   const processDashboardLeads = (rawLeads) => {
     const leads = Array.isArray(rawLeads) ? rawLeads : [];
     const normalized = leads.map((lead) => ({
@@ -1099,44 +1112,6 @@ export default function Dashboard() {
     }).length;
 
     setLeadCount(unreadNewLeadCount);
-
-    const now = Date.now();
-    let pendingCount = 0;
-    const followUpItems = [];
-
-    leads.forEach((lead) => {
-      if (!Array.isArray(lead.followUps)) return;
-
-      lead.followUps.forEach((followUp, index) => {
-        const followUpTime = new Date(followUp?.date || "").getTime();
-        if (!followUp?.date || !Number.isFinite(followUpTime) || followUpTime <= now || isCompletedFollowUp(followUp)) return;
-
-        const status = String(followUp?.status || "Scheduled").toLowerCase();
-        const followUpDate = new Date(followUp.date);
-
-        if (!["completed", "complete", "done"].includes(status) && Number.isFinite(followUpDate.getTime()) && followUpDate.getTime() >= now) {
-          pendingCount += 1;
-        }
-
-        if (!isTodayDate(followUp.date)) return;
-
-        followUpItems.push({
-          ...followUp,
-          _id: followUp._id || `${lead._id}-followup-${index}`,
-          leadId: lead._id,
-          leadName: lead.name || "Unnamed lead",
-          phone: lead.phone || "",
-          service: followUp.service || lead.service || "",
-          owner: followUp.assignedTo || lead.owner || "Unassigned",
-          purpose: followUp.purpose || followUp.note || "Follow-up",
-        });
-      });
-    });
-
-    followUpItems.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-    setTodayFollowUps(followUpItems);
-    setPendingFollowUpCount(pendingCount);
   };
 
   const loadInitialData = async () => {
@@ -1224,6 +1199,55 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadInitialData();
+  }, []);
+
+  // Recomputed on a timer so items turn overdue, and roll into a new day,
+  // without reloading. State only changes when the result does.
+  useEffect(() => {
+    const refresh = () => {
+      const { due, pendingCount } = summarizePendingFollowUps(allLeads);
+
+      setTodayFollowUps((previous) =>
+        JSON.stringify(previous) === JSON.stringify(due) ? previous : due
+      );
+      setPendingFollowUpCount(pendingCount);
+    };
+
+    refresh();
+
+    const timer = window.setInterval(refresh, 30000);
+
+    return () => window.clearInterval(timer);
+  }, [allLeads]);
+
+  // Reload after a follow-up changes, and when the tab becomes visible again.
+  useEffect(() => {
+    const reloadLeads = async () => {
+      const token = getAuthToken();
+      if (!token || document.visibilityState === "hidden") return;
+
+      try {
+        const response = await fetch(buildApiUrl("/api/leads"), {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({}));
+
+        if (response.ok) {
+          processDashboardLeads(data.leads);
+        }
+      } catch (error) {
+        console.error("RELOAD FOLLOW-UPS ERROR:", error);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPS_CHANGED_EVENT, reloadLeads);
+    document.addEventListener("visibilitychange", reloadLeads);
+
+    return () => {
+      window.removeEventListener(FOLLOW_UPS_CHANGED_EVENT, reloadLeads);
+      document.removeEventListener("visibilitychange", reloadLeads);
+    };
   }, []);
 
   useEffect(() => {
@@ -1471,11 +1495,8 @@ export default function Dashboard() {
   };
 
   const openTodayFollowUp = (item) => {
-    setDismissedTodayFollowUps((previous) => {
-      const next = new Set(previous);
-      next.add(String(item._id));
-      return next;
-    });
+    // Move the widget out of the way; the item stays until it is completed.
+    setTodayFollowUpsMinimized(true);
 
     const currentState = window.history.state;
     const alreadyOnFollowUps =
@@ -1500,11 +1521,16 @@ export default function Dashboard() {
     setProfileOpen(false);
   };
 
+  const visibleTodayFollowUps = todayFollowUps.filter(
+    (item) =>
+      !dismissedTodayFollowUps.has(followUpDismissKey(item))
+  );
+
   const closeTodayFollowUps = () => {
     setDismissedTodayFollowUps((previous) => {
       const next = new Set(previous);
       todayFollowUps.forEach((item) => {
-        next.add(String(item._id));
+        next.add(followUpDismissKey(item));
       });
       return next;
     });
@@ -2475,21 +2501,9 @@ export default function Dashboard() {
 
         </main>
 
-        {todayFollowUps.filter(
-          (item) =>
-            !dismissedTodayFollowUps.has(
-              String(item._id)
-            ) &&
-            new Date(item.date).getTime() > Date.now()
-        ).length > 0 && (
+        {visibleTodayFollowUps.length > 0 && (
             <TodayFollowUpPopup
-              items={todayFollowUps.filter(
-                (item) =>
-                  !dismissedTodayFollowUps.has(
-                    String(item._id)
-                  ) &&
-                  new Date(item.date).getTime() > Date.now()
-              )}
+              items={visibleTodayFollowUps}
               minimized={todayFollowUpsMinimized}
               onOpen={openTodayFollowUp}
               onMinimize={() =>

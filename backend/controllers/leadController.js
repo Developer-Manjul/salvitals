@@ -2,6 +2,11 @@ const Lead = require("../models/Lead");
 const Contact = require("../models/Contact");
 const User = require("../models/User");
 const { processNewLead } = require("../services/leadProcessingService");
+const { planReschedule } = require("../utils/followUpLifecycle");
+const {
+    findFollowUp,
+    applyFollowUpChange,
+} = require("../utils/followUpStore");
 
 const {
     getWorkspaceContext,
@@ -813,24 +818,12 @@ exports.addLeadFollowUp = async (
 
 /*
 |--------------------------------------------------------------------------
-| UPDATE FOLLOW-UP
+| UPDATE / RESCHEDULE FOLLOW-UP
 |--------------------------------------------------------------------------
 |
-| IMPORTANT:
-| Status is now actually saved in MongoDB.
-|
-| Completed statuses:
-| - Completed
-| - Converted
-| - Treatment completed
-| - Changed mind
-| - No answer
-| - Not interested
-|
-| Active statuses:
-| - Scheduled
-| - Call attempted
-| - Rescheduled
+| Edits follow-up details. A changed date is a reschedule and is added to
+| the reschedule history. Outcomes and completion are only recorded through
+| POST /:id/follow-ups/:followUpId/outcome (see followUpController).
 |
 */
 
@@ -851,311 +844,119 @@ exports.updateLeadFollowUp = async (
             return;
         }
 
-        const lead = await Lead.findOne({
-            _id: req.params.id,
-            userId:
-                context.workspaceOwnerId,
-        });
-
-        if (!lead) {
-            return res.status(404).json({
-                success: false,
-                message:
-                    "Lead not found",
-            });
-        }
-
-        const followUp = lead.followUps.id(
-            req.params.followUpId
-        );
-
-        if (!followUp) {
-            return res.status(404).json({
-                success: false,
-                message:
-                    "Follow-up not found",
-            });
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | DATE
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.date !== undefined
-        ) {
-            const date = new Date(
-                req.body.date
+        const { lead, followUp, error, statusCode } =
+            await findFollowUp(
+                req.params.id,
+                req.params.followUpId,
+                context.workspaceOwnerId
             );
 
-            if (
-                Number.isNaN(
-                    date.getTime()
-                )
-            ) {
-                return res.status(400).json({
+        if (error) {
+            return res.status(statusCode).json({
+                success: false,
+                message: error,
+            });
+        }
+
+        const body = req.body || {};
+
+        if (
+            body.status !== undefined &&
+            String(body.status).trim() !== followUp.status
+        ) {
+            return res.status(400).json({
+                success: false,
+                message:
+                    "Record a follow-up outcome to change its status.",
+            });
+        }
+
+        const changes = {};
+        let reschedule = null;
+
+        if (body.date !== undefined) {
+            const plan = planReschedule(followUp, {
+                date: body.date,
+                changedById: context.userId,
+                changedByName: context.user?.name || "",
+            });
+
+            if (plan.error) {
+                return res.status(plan.statusCode).json({
                     success: false,
-                    message:
-                        "Valid follow-up date is required",
+                    message: plan.error,
                 });
             }
 
-            followUp.date = date;
+            if (!plan.unchanged) {
+                Object.assign(changes, plan.changes);
+                reschedule = plan.reschedule;
+            }
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | PURPOSE
-        |--------------------------------------------------------------------------
-        */
+        ["purpose", "assignedTo", "note"].forEach((field) => {
+            if (body[field] !== undefined) {
+                changes[field] = String(body[field] || "").trim();
+            }
+        });
 
-        if (
-            req.body.purpose !== undefined
-        ) {
-            followUp.purpose =
-                String(
-                    req.body.purpose || ""
-                ).trim();
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | CHANNEL
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.channel !== undefined
-        ) {
-            const channel =
-                String(
-                    req.body.channel ||
-                        "Call"
-                ).trim();
-
-            const allowedChannels = [
-                "Call",
-                "WhatsApp",
-                "Email",
-                "In person",
-            ];
+        if (body.channel !== undefined) {
+            const channel = String(body.channel || "Call").trim();
 
             if (
-                allowedChannels.includes(
+                ["Call", "WhatsApp", "Email", "In person"].includes(
                     channel
                 )
             ) {
-                followUp.channel =
-                    channel;
+                changes.channel = channel;
             }
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | ASSIGNED TO
-        |--------------------------------------------------------------------------
-        */
+        if (body.priority !== undefined) {
+            const priority = String(body.priority || "").trim();
 
-        if (
-            req.body.assignedTo !==
-            undefined
-        ) {
-            followUp.assignedTo =
-                String(
-                    req.body.assignedTo ||
-                        ""
-                ).trim();
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | PRIORITY
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.priority !==
-            undefined
-        ) {
-            const priority =
-                String(
-                    req.body.priority ||
-                        ""
-                ).trim();
-
-            const allowedPriorities = [
-                "Low",
-                "Medium",
-                "High",
-            ];
-
-            if (
-                allowedPriorities.includes(
-                    priority
-                )
-            ) {
-                followUp.priority =
-                    priority;
+            if (["Low", "Medium", "High"].includes(priority)) {
+                changes.priority = priority;
             }
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | NOTE
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.note !== undefined
-        ) {
-            followUp.note =
-                String(
-                    req.body.note || ""
-                ).trim();
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | REMINDER
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.reminder !==
-            undefined
-        ) {
-            followUp.reminder =
-                req.body.reminder === true;
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | REPEAT WEEKLY
-        |--------------------------------------------------------------------------
-        */
-
-        if (
-            req.body.repeatWeekly !==
-            undefined
-        ) {
-            followUp.repeatWeekly =
-                req.body.repeatWeekly ===
-                true;
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | STATUS
-        |--------------------------------------------------------------------------
-        |
-        | THIS IS THE IMPORTANT FIX.
-        |
-        | Earlier only Scheduled, Completed
-        | and Cancelled were accepted.
-        |
-        | Your frontend sends:
-        |
-        | Scheduled
-        | Call attempted
-        | No answer
-        | Rescheduled
-        | Converted
-        | Treatment completed
-        | Changed mind
-        | Not interested
-        | Completed
-        |
-        */
-
-        if (
-            req.body.status !==
-            undefined
-        ) {
-            const allowedStatuses = [
-                "Scheduled",
-                "Call attempted",
-                "No answer",
-                "Rescheduled",
-                "Converted",
-                "Treatment completed",
-                "Changed mind",
-                "Not interested",
-                "Completed",
-            ];
-
-            const status =
-                String(
-                    req.body.status || ""
-                ).trim();
-
-            /*
-            | Empty status should not silently
-            | save as something invalid.
-            */
-
-            if (!status) {
-                return res.status(400).json({
-                    success: false,
-                    message:
-                        "Follow-up status is required",
-                });
+        ["reminder", "repeatWeekly"].forEach((field) => {
+            if (body[field] !== undefined) {
+                changes[field] = body[field] === true;
             }
+        });
 
-            /*
-            | Reject invalid status instead of
-            | silently ignoring it.
-            */
+        let updatedLead = lead;
 
-            if (
-                !allowedStatuses.includes(
-                    status
-                )
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message:
-                        "Invalid follow-up status",
-                    allowedStatuses,
-                });
-            }
-
-            /*
-            | ACTUAL DB UPDATE
-            |
-            | This writes:
-            |
-            | lead.followUps[index].status
-            |
-            */
-
-            followUp.status = status;
+        if (Object.keys(changes).length > 0) {
+            updatedLead = await applyFollowUpChange({
+                lead,
+                followUp,
+                changes,
+                push: reschedule ? { reschedules: reschedule } : null,
+            });
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | SAVE TO MONGODB
-        |--------------------------------------------------------------------------
-        */
-
-        await lead.save();
-
-        /*
-        |--------------------------------------------------------------------------
-        | RETURN UPDATED FOLLOW-UP
-        |--------------------------------------------------------------------------
-        */
+        if (!updatedLead) {
+            return res.status(409).json({
+                success: false,
+                message:
+                    "This follow-up was changed by someone else. Refresh and try again.",
+            });
+        }
 
         return res.status(200).json({
             success: true,
 
-            message:
-                "Follow-up updated successfully",
+            message: reschedule
+                ? "Follow-up rescheduled successfully"
+                : "Follow-up updated successfully",
 
-            followUp,
+            followUp: updatedLead.followUps.id(
+                req.params.followUpId
+            ),
 
-            lead,
+            lead: updatedLead,
         });
     } catch (error) {
         console.error(

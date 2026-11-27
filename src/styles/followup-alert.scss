@@ -182,6 +182,30 @@
   transform: translateX(2px);
 }
 
+.today-followup-popup-item.overdue {
+  background: #fff5f5;
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
+.today-followup-popup-item.overdue:hover {
+  background: #ffecec;
+}
+
+.today-followup-popup-item.overdue .today-followup-time {
+  background: #fee2e2;
+  color: #b91c1c;
+  white-space: normal;
+  text-align: center;
+}
+
+.today-followup-late {
+  display: block;
+  margin-top: 2px;
+  color: #dc2626;
+  font-size: 10px;
+  font-weight: 800;
+}
+
 .today-followup-popup-footer {
   display: flex;
   align-items: center;

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { buildApiUrl } from "../config/api";
+import {
+  completionLabel,
+} from "../utils/followUpLifecycle";
 
 function getToken() {
 
@@ -1138,11 +1141,7 @@ export default function ContactDetails({
 
                       <span>
 
-                        {displayValue(
-
-                          followUp.status
-
-                        )}
+                        completionLabel(followUp)
 
                       </span>
 

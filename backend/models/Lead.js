@@ -342,6 +342,107 @@ const leadSchema = new mongoose.Schema(
                         default: "Scheduled",
                     },
 
+                    /* =========================================
+                       ATTEMPTS & HISTORY
+                    ========================================== */
+
+                    attemptCount: {
+                        type: Number,
+                        default: 0,
+                        min: 0,
+                        max: 3,
+                    },
+
+                    completedAt: {
+                        type: Date,
+                        default: null,
+                    },
+
+                    attempts: {
+                        type: [
+                            {
+                                attemptNumber: {
+                                    type: Number,
+                                    required: true,
+                                    min: 1,
+                                    max: 3,
+                                },
+
+                                outcome: {
+                                    type: String,
+                                    required: true,
+                                    trim: true,
+                                },
+
+                                // When the follow-up was due for this attempt.
+                                scheduledFor: {
+                                    type: Date,
+                                    default: null,
+                                },
+
+                                // Next follow-up set by this attempt, if any.
+                                nextScheduledFor: {
+                                    type: Date,
+                                    default: null,
+                                },
+
+                                recordedAt: {
+                                    type: Date,
+                                    default: Date.now,
+                                },
+
+                                handledById: {
+                                    type: mongoose.Schema.Types.ObjectId,
+                                    ref: "User",
+                                    default: null,
+                                },
+
+                                handledByName: {
+                                    type: String,
+                                    trim: true,
+                                    default: "",
+                                },
+                            },
+                        ],
+
+                        default: [],
+                    },
+
+                    reschedules: {
+                        type: [
+                            {
+                                previousDate: {
+                                    type: Date,
+                                    default: null,
+                                },
+
+                                newDate: {
+                                    type: Date,
+                                    required: true,
+                                },
+
+                                changedAt: {
+                                    type: Date,
+                                    default: Date.now,
+                                },
+
+                                changedById: {
+                                    type: mongoose.Schema.Types.ObjectId,
+                                    ref: "User",
+                                    default: null,
+                                },
+
+                                changedByName: {
+                                    type: String,
+                                    trim: true,
+                                    default: "",
+                                },
+                            },
+                        ],
+
+                        default: [],
+                    },
+
                     createdAt: {
                         type: Date,
                         default: Date.now,

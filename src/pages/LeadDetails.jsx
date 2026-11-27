@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildApiUrl } from "../config/api";
+import {
+  isCompletedFollowUp,
+  notifyFollowUpsChanged,
+} from "../utils/followUpLifecycle";
 
 function getToken() {
   return (
@@ -149,18 +153,6 @@ function getLeadService(lead) {
   return lead.service || lead.treatment || "—";
 }
 
-function isFollowUpCompleted(followUp) {
-  const status = String(
-    followUp?.status || ""
-  ).toLowerCase();
-
-  return (
-    status === "completed" ||
-    status === "complete" ||
-    status === "done"
-  );
-}
-
 function getObjectIdDate(id) {
   const value = String(id || "");
 
@@ -254,7 +246,7 @@ function getActivities(lead) {
 
   (lead.followUps || []).forEach((followUp) => {
     const completed =
-      isFollowUpCompleted(followUp);
+      isCompletedFollowUp(followUp);
 
     const createdAt =
       getFollowUpCreatedAt(followUp);
@@ -320,37 +312,26 @@ function normalizeNoteText(text = "") {
 }
 
 function getNextFollowUp(lead) {
-  if (!lead?.followUps?.length) {
-    return null;
-  }
-
   const now = new Date();
 
+  const pending = (lead?.followUps || [])
+    .filter(
+      (item) =>
+        item?.date &&
+        !isCompletedFollowUp(item) &&
+        !Number.isNaN(new Date(item.date).getTime())
+    )
+    .sort(
+      (first, second) =>
+        new Date(first.date) -
+        new Date(second.date)
+    );
+
+  // The next one ahead, otherwise the oldest still waiting for an outcome.
   return (
-    lead.followUps
-      .filter((item) => {
-        if (
-          !item?.date ||
-          isFollowUpCompleted(item)
-        ) {
-          return false;
-        }
-
-        const followUpDate =
-          new Date(item.date);
-
-        return (
-          !Number.isNaN(
-            followUpDate.getTime()
-          ) &&
-          followUpDate >= now
-        );
-      })
-      .sort(
-        (first, second) =>
-          new Date(first.date) -
-          new Date(second.date)
-      )[0] || null
+    pending.find((item) => new Date(item.date) >= now) ||
+    pending[0] ||
+    null
   );
 }
 
@@ -1039,6 +1020,7 @@ export default function LeadDetails({
       }
 
       setLead(data.lead);
+      notifyFollowUpsChanged();
       setFollowUpDate("");
       setFollowUpNote("");
       setShowFollowUp(false);

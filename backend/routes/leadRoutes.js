@@ -13,6 +13,11 @@ const {
     deleteLeadFollowUp,
 } = require("../controllers/leadController");
 
+const {
+    saveFollowUpOutcome,
+    getFollowUpHistory,
+} = require("../controllers/followUpController");
+
 const router = express.Router();
 
 router.get("/", getLeads);
@@ -33,6 +38,16 @@ router.put(
 router.delete(
     "/:id/follow-ups/:followUpId",
     deleteLeadFollowUp
+);
+
+router.post(
+    "/:id/follow-ups/:followUpId/outcome",
+    saveFollowUpOutcome
+);
+
+router.get(
+    "/:id/follow-ups/:followUpId/history",
+    getFollowUpHistory
 );
 
 router.post("/", createLead);

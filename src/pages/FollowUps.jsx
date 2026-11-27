@@ -1,5 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildApiUrl } from "../config/api";
+import {
+  MAX_ATTEMPTS,
+  FOLLOW_UP_OUTCOMES,
+  completionLabel,
+  dateKey,
+  followUpStatusLabel,
+  getAttemptCount,
+  getCalendarDateKey,
+  getFollowUpBucket,
+  isCarriedOver,
+  isCompletedFollowUp,
+  notifyFollowUpsChanged,
+} from "../utils/followUpLifecycle";
+import useNow from "../utils/useNow";
+import {
+  FollowUpHistoryCard,
+  FollowUpOutcomeCard,
+  FollowUpOutcomeModal,
+} from "../components/FollowUpActivity";
 
 function getToken() {
   return (
@@ -33,28 +52,6 @@ function isHealthcare(user) {
     "healthcare"
   );
 }
-
-const FOLLOW_UP_STATUS_OPTIONS = [
-  {
-    value: "No answer",
-    label: "Not Answered",
-  },
-  {
-    value: "Changed mind",
-    label: "Mind Changed",
-  },
-  {
-    value: "Treatment completed",
-    label: "Surgery Done",
-  },
-];
-
-const COMPLETED_FOLLOW_UP_STATUSES = [
-  "No answer",
-  "Changed mind",
-  "Treatment completed",
-  "Converted",
-];
 
 function getInitials(name = "") {
   const value = String(name || "").trim();
@@ -134,20 +131,6 @@ function formatCalendarTime(dateValue) {
   }).format(date);
 }
 
-function dateKey(value) {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
 function normalizeFollowUp(lead, followUp, index) {
   return {
     ...followUp,
@@ -191,57 +174,6 @@ function normalizeFollowUp(lead, followUp, index) {
       followUp?.status ||
       "Scheduled",
   };
-}
-
-function isCompleted(item) {
-  const status = String(
-    item?.status || ""
-  ).trim();
-
-  return COMPLETED_FOLLOW_UP_STATUSES.includes(
-    status
-  );
-}
-
-function followUpStatusLabel(status) {
-  const value = String(
-    status || ""
-  ).trim();
-
-  const option = FOLLOW_UP_STATUS_OPTIONS.find(
-    (item) => item.value === value
-  );
-
-  return option?.label || value || "Scheduled";
-}
-
-function getFollowUpStatus(item) {
-  if (isCompleted(item)) {
-    return "completed";
-  }
-
-  const time = new Date(item.date).getTime();
-
-  if (!Number.isFinite(time)) {
-    return "upcoming";
-  }
-
-  if (time < Date.now()) {
-    return "overdue";
-  }
-
-  const today = new Date();
-  const target = new Date(item.date);
-
-  if (
-    target.getFullYear() === today.getFullYear() &&
-    target.getMonth() === today.getMonth() &&
-    target.getDate() === today.getDate()
-  ) {
-    return "today";
-  }
-
-  return "upcoming";
 }
 
 function getMonthStart(date) {
@@ -413,14 +345,12 @@ function Icon({ name, size = 17 }) {
 function FollowUpDetails({
   item,
   healthcare = false,
+  now,
   onBack,
   onSaved,
+  onOutcomeSaved,
   onReschedule,
 }) {
-  const [status, setStatus] = useState(item?.status || "Scheduled");
-  const [savingStatus, setSavingStatus] = useState(false);
-  const [statusError, setStatusError] = useState("");
-  const [statusSaved, setStatusSaved] = useState(false);
   const [editingNote, setEditingNote] = useState(null);
   const [editNoteText, setEditNoteText] = useState("");
   const [savingNoteEdit, setSavingNoteEdit] = useState(false);
@@ -429,71 +359,10 @@ function FollowUpDetails({
   const [newNoteText, setNewNoteText] = useState("");
   const [savingNewNote, setSavingNewNote] = useState(false);
 
-  useEffect(() => {
-    setStatus(item?.status || "Scheduled");
-    setStatusError("");
-    setStatusSaved(false);
-  }, [item?._id, item?.status]);
-
   const lead = item?.lead || {};
   const notes = Array.isArray(lead?.notes) ? lead.notes : [];
   const phone = normalizePhone(item?.phone || lead?.phone);
   const leadId = item?.leadId || lead?._id;
-
-  const saveStatus = async () => {
-    if (!item?.leadId || !item?._id) {
-      setStatusError("Follow-up ID not found.");
-      return;
-    }
-    const token = getToken();
-    if (!token) {
-      setStatusError("Your session has expired.");
-      return;
-    }
-    if (!COMPLETED_FOLLOW_UP_STATUSES.includes(status)) {
-      setStatusError("Please select a status.");
-      return;
-    }
-    try {
-      setSavingStatus(true);
-      setStatusError("");
-      setStatusSaved(false);
-      const response = await fetch(
-        buildApiUrl(`/api/leads/${item.leadId}/follow-ups/${item._id}`),
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            date: item.date,
-            note: item.note || "",
-            service: item.service || "",
-            reminder: item.reminder !== false,
-            purpose: item.purpose || "Follow-up",
-            channel: item.channel || "Call",
-            assignedTo: item.assignedTo || item.owner || "",
-            priority: item.priority || "Medium",
-            status,
-          }),
-        }
-      );
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.message || "Unable to update follow-up status.");
-      const updatedFollowUp = data?.followUp || data?.data || { ...item, status };
-      const nextStatus = updatedFollowUp?.status || status;
-      setStatus(nextStatus);
-      setStatusSaved(true);
-      if (typeof onSaved === "function") {
-        await onSaved({ ...item, ...updatedFollowUp, status: nextStatus });
-      }
-    } catch (error) {
-      setStatusError(error.message || "Unable to update follow-up status.");
-    } finally {
-      setSavingStatus(false);
-    }
-  };
 
   const callLead = () => {
     const value = item?.phone || lead?.phone;
@@ -627,7 +496,12 @@ function FollowUpDetails({
     }
   };
 
-  const terminal = isCompleted({ status });
+  const terminal = isCompletedFollowUp(item);
+  const bucket = getFollowUpBucket(item, now);
+  const late = bucket === "overdue" || isCarriedOver(item, now);
+  const statusText = terminal
+    ? completionLabel(item)
+    : followUpStatusLabel(item?.status);
   const scheduledDate = item?.date;
   const createdAt = item?.createdAt || item?.created_at;
   const ownerName =
@@ -655,6 +529,12 @@ function FollowUpDetails({
         .followup-detail-title-row h1 { margin:0; font-size:19px; line-height:1.25; color:#111827; font-weight:700; }
         .followup-detail-status,.followup-detail-priority { display:inline-flex; align-items:center; min-height:23px; padding:0 9px; border-radius:999px; font-size:10px; font-weight:700; }
         .followup-detail-status.active { background:#fff4dc; color:#9b6400; } .followup-detail-status.completed { background:#eaf8ef; color:#168346; }
+        .followup-detail-status.overdue { background:#fff0f0; color:#dc2626; }
+        .followup-status-body label + select + label { margin-top:10px; }
+        .followup-status-body input { width:100%; height:36px; padding:0 10px; box-sizing:border-box; border:1px solid #d8e3f0; border-radius:8px; color:#34445c; background:#fff; font-size:11px; outline:none; }
+        .followup-status-hint { margin-top:8px; color:#8190a5; font-size:10px; line-height:1.45; }
+        .followup-history-card .followup-activity-content p { margin-top:5px; font-size:10px; }
+        .followup-history-empty { margin:0; padding:15px 0; color:#8190a5; font-size:11px; }
         .followup-detail-priority.low { background:#edf7ff; color:#2d6a9f; } .followup-detail-priority.medium { background:#fff4e6; color:#a96713; } .followup-detail-priority.high { background:#fff0f0; color:#c53030; }
         .followup-detail-profile-meta { margin-top:7px; display:flex; flex-wrap:wrap; gap:6px 14px; color:#64748b; font-size:11px; }
         .followup-detail-layout { max-width:1240px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; align-items:start; }
@@ -744,7 +624,8 @@ function FollowUpDetails({
         <div className="followup-detail-profile-main">
           <div className="followup-detail-title-row">
             <h1>{item?.name || lead?.name || "Unnamed lead"}</h1>
-            <span className={`followup-detail-status ${terminal ? "completed" : "active"}`}>{followUpStatusLabel(status)}</span>
+            <span className={`followup-detail-status ${terminal ? "completed" : "active"}`}>{statusText}</span>
+            {late && <span className="followup-detail-status overdue">{bucket === "overdue" ? "Overdue" : "Carried over"}</span>}
             <span className={`followup-detail-priority ${String(item?.priority || "Medium").toLowerCase()}`}>{item?.priority || "Medium"}</span>
           </div>
           <div className="followup-detail-profile-meta">
@@ -846,7 +727,7 @@ function FollowUpDetails({
               <div className="followup-timeline-item followup-activity-event">
                 <span className="followup-timeline-icon created"><span aria-hidden="true">+</span></span>
                 <div className="followup-activity-content">
-                  <strong>Current status: {followUpStatusLabel(status)}</strong>
+                  <strong>Current status: {statusText}</strong>
                   <p>Scheduled for {formatDateTime(scheduledDate)}</p>
                   <small>{ownerName}</small>
                 </div>
@@ -861,25 +742,28 @@ function FollowUpDetails({
         <aside className="followup-detail-sidebar">
           <section className="followup-detail-card followup-status-card">
             <div className="followup-detail-card-head"><div><h2>Update status</h2><p>Mark what happened with this follow-up.</p></div></div>
-            <div className="followup-status-body">
-              <label htmlFor="followup-status">Status</label>
-              <select id="followup-status" value={COMPLETED_FOLLOW_UP_STATUSES.includes(status) ? status : ""} onChange={(event) => {setStatus(event.target.value);setStatusSaved(false);setStatusError("");}}>
-                <option value="">Change status</option>
-                {FOLLOW_UP_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-              {statusError && <div className="followup-status-error">{statusError}</div>}
-              {statusSaved && <div className="followup-status-success">Status updated successfully.</div>}
-              <button type="button" className="followup-status-save" onClick={saveStatus} disabled={savingStatus}>{savingStatus ? "Saving..." : "Save status"}</button>
-            </div>
+            {terminal ? (
+              <div className="followup-status-body">
+                <div className="followup-status-success">{item.status === "Completed" ? completionLabel(item) : `Completed · ${completionLabel(item)}`}. {getAttemptCount(item)} of {MAX_ATTEMPTS} attempts used.</div>
+              </div>
+            ) : (
+              <FollowUpOutcomeCard item={item} token={getToken()} onSaved={onOutcomeSaved} />
+            )}
           </section>
           <section className="followup-detail-card">
             <div className="followup-detail-card-head"><div><h2>Quick actions</h2></div></div>
             <div className="followup-quick-actions">
               <button type="button" onClick={callLead} disabled={!phone}><Icon name="phone" size={15}/> Call lead</button>
               <button type="button" onClick={whatsappLead} disabled={!phone}><Icon name="whatsapp" size={15}/> WhatsApp</button>
-              <button type="button" onClick={() => typeof onReschedule === "function" && onReschedule(item)}><Icon name="calendar" size={15}/> Reschedule</button>
+              <button type="button" onClick={() => typeof onReschedule === "function" && onReschedule(item)} disabled={terminal} title={terminal ? "Completed follow-ups cannot be rescheduled" : undefined}><Icon name="calendar" size={15}/> Reschedule</button>
             </div>
           </section>
+          <FollowUpHistoryCard
+            leadId={leadId}
+            followUpId={item?._id}
+            token={getToken()}
+            version={`${getAttemptCount(item)}|${item?.date}|${item?.status}`}
+          />
         </aside>
       </div>
 
@@ -992,8 +876,13 @@ export default function FollowUps({
   const [error, setError] =
     useState("");
 
-  const [updatingStatusId, setUpdatingStatusId] =
-    useState("");
+  // Outcome picked from a row's status dropdown, awaiting confirmation.
+  const [outcomeRequest, setOutcomeRequest] =
+    useState(null);
+
+  const focusRetryRef = useRef("");
+
+  const now = useNow();
 
   const loadFollowUps = async () => {
     const token = getToken();
@@ -1138,7 +1027,7 @@ export default function FollowUps({
 
     allFollowUps.forEach((item) => {
       const status =
-        getFollowUpStatus(item);
+        getFollowUpBucket(item, now);
 
       if (status === "today") {
         today++;
@@ -1163,7 +1052,7 @@ export default function FollowUps({
       upcoming,
       completed,
     };
-  }, [allFollowUps]);
+  }, [allFollowUps, now]);
 
   const filteredFollowUps =
     useMemo(() => {
@@ -1173,7 +1062,7 @@ export default function FollowUps({
       return allFollowUps.filter(
         (item) => {
           const status =
-            getFollowUpStatus(item);
+            getFollowUpBucket(item, now);
 
           const matchesTab =
             activeTab === "all" ||
@@ -1233,6 +1122,7 @@ export default function FollowUps({
       assignedFilter,
       priorityFilter,
       channelFilter,
+      now,
     ]);
 
   useEffect(() => {
@@ -1240,52 +1130,31 @@ export default function FollowUps({
       return;
     }
 
-    setActiveTab("all");
+    const target = allFollowUps.find(
+      (item) =>
+        String(item._id) === String(focusFollowUpId)
+    );
 
-    const timer = window.setTimeout(() => {
-      const rows = Array.from(
-        document.querySelectorAll(
-          "[data-followup-id]"
-        )
-      );
+    // It may be newer than the loaded list, so reload once.
+    if (!target && focusRetryRef.current !== focusFollowUpId) {
+      focusRetryRef.current = focusFollowUpId;
+      loadFollowUps();
+      return;
+    }
 
-      const target = rows.find(
-        (row) =>
-          row.getAttribute(
-            "data-followup-id"
-          ) === String(focusFollowUpId)
-      );
+    if (target) {
+      setShowModal(false);
+      setSelectedFollowUp(target);
+    } else {
+      setActiveTab("all");
+    }
 
-      if (target) {
-        target.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
+    focusRetryRef.current = "";
 
-        target.classList.add(
-          "followup-row-focused"
-        );
-
-        window.setTimeout(() => {
-          target.classList.remove(
-            "followup-row-focused"
-          );
-        }, 5000);
-      }
-
-      if (typeof onFocusComplete === "function") {
-        onFocusComplete();
-      }
-    }, 120);
-
-    return () =>
-      window.clearTimeout(timer);
-  }, [
-    focusFollowUpId,
-    loading,
-    filteredFollowUps.length,
-    onFocusComplete,
-  ]);
+    if (typeof onFocusComplete === "function") {
+      onFocusComplete();
+    }
+  }, [focusFollowUpId, loading]);
 
   const calendarDays =
     useMemo(
@@ -1301,7 +1170,7 @@ export default function FollowUps({
       const map = {};
 
       allFollowUps.forEach((item) => {
-        const key = dateKey(item.date);
+        const key = getCalendarDateKey(item, now);
 
         if (!key) return;
 
@@ -1313,7 +1182,7 @@ export default function FollowUps({
       });
 
       return map;
-    }, [allFollowUps]);
+    }, [allFollowUps, now]);
 
   const assignees =
     useMemo(() => {
@@ -1725,6 +1594,7 @@ export default function FollowUps({
       setIsRescheduling(false);
       setSelectedFollowUpId("");
 
+      notifyFollowUpsChanged();
       await loadFollowUps();
     } catch (err) {
       console.error(
@@ -1787,6 +1657,7 @@ export default function FollowUps({
         );
       }
 
+      notifyFollowUpsChanged();
       await loadFollowUps();
     } catch (err) {
       console.error(
@@ -1801,81 +1672,17 @@ export default function FollowUps({
     }
   };
 
-  const updateFollowUpStatus = async (
-    item,
-    nextStatus
-  ) => {
-    if (
-      !item?.leadId ||
-      !item?._id ||
-      !COMPLETED_FOLLOW_UP_STATUSES.includes(
-        nextStatus
-      )
-    ) {
-      return;
-    }
-
-    const token = getToken();
-
-    if (!token) {
-      setError("Your session has expired.");
-      return;
-    }
-
-    try {
-      setUpdatingStatusId(item._id);
-      setError("");
-
-      const response = await fetch(
-        buildApiUrl(
-          `/api/leads/${item.leadId}/follow-ups/${item._id}`
-        ),
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            date: item.date,
-            note: item.note || "",
-            service: item.service || "",
-            reminder: item.reminder !== false,
-            purpose: item.purpose || "Follow-up",
-            channel: item.channel || "Call",
-            assignedTo:
-              item.assignedTo ||
-              item.owner ||
-              "",
-            priority: item.priority || "Medium",
-            status: nextStatus,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data?.message ||
-          "Unable to update follow-up status."
-        );
-      }
-
+  const handleOutcomeSaved = async (updatedLead) => {
+    if (!updatedLead) {
       await loadFollowUps();
-    } catch (err) {
-      console.error(
-        "UPDATE FOLLOW UP STATUS ERROR:",
-        err
-      );
-
-      setError(
-        err.message ||
-        "Unable to update follow-up status."
-      );
-    } finally {
-      setUpdatingStatusId("");
+      return;
     }
+
+    setLeads((previous) =>
+      previous.map((lead) =>
+        lead._id === updatedLead._id ? updatedLead : lead
+      )
+    );
   };
 
   const callLead = (phone) => {
@@ -1976,15 +1783,25 @@ export default function FollowUps({
     ).format(calendarMonth);
 
   const todayKey =
-    dateKey(new Date());
+    dateKey(now);
 
   if (selectedFollowUp) {
+    // Prefer the latest saved copy over the one captured when it was opened.
+    const detailItem =
+      allFollowUps.find(
+        (item) =>
+          String(item._id) === String(selectedFollowUp._id)
+      ) || selectedFollowUp;
+
     return (
       <FollowUpDetails
-        item={selectedFollowUp}
+        key={detailItem._id}
+        item={detailItem}
         healthcare={healthcare}
+        now={now}
         onBack={closeFollowUpDetails}
         onSaved={handleFollowUpSaved}
+        onOutcomeSaved={handleOutcomeSaved}
         onReschedule={handleFollowUpReschedule}
       />
     );
@@ -2331,14 +2148,21 @@ export default function FollowUps({
                         .map(
                           (item) => {
                             const status =
-                              getFollowUpStatus(
-                                item
+                              getFollowUpBucket(
+                                item,
+                                now
+                              );
+
+                            const carried =
+                              isCarriedOver(
+                                item,
+                                now
                               );
 
                             return (
                               <button
                                 type="button"
-                                className={`followups-calendar-event ${status} priority-${String(
+                                className={`followups-calendar-event ${status} ${carried ? "carried" : ""} priority-${String(
                                   item.priority ||
                                   "Medium"
                                 ).toLowerCase()}`}
@@ -2364,6 +2188,9 @@ export default function FollowUps({
                                 </strong>
 
                                 <small>
+                                  {carried
+                                    ? `From ${formatDate(item.date)} · `
+                                    : ""}
                                   {item.purpose ||
                                     "Follow-up"}
                                 </small>
@@ -2623,17 +2450,20 @@ export default function FollowUps({
               {filteredFollowUps.map(
                 (item) => {
                   const status =
-                    getFollowUpStatus(
-                      item
+                    getFollowUpBucket(
+                      item,
+                      now
                     );
+
+                  const completed =
+                    status === "completed";
+
+                  const carried =
+                    isCarriedOver(item, now);
 
                   return (
                     <div
-                      className={`followup-row ${status} ${String(focusFollowUpId) ===
-                        String(item._id)
-                        ? "followup-row-focus-target"
-                        : ""
-                        }`}
+                      className={`followup-row ${status} ${carried ? "carried" : ""}`}
                       data-followup-id={String(item._id)}
                       key={item._id}
                     >
@@ -2663,21 +2493,17 @@ export default function FollowUps({
                           </button>
 
                           <span
-                            className={`followup-status-badge ${status}`}
+                            className={`followup-status-badge ${carried ? "carried" : status}`}
                           >
-                            {status ===
-                              "today"
-                              ? "Due today"
-                              : status ===
-                                "overdue"
-                                ? "Overdue"
-                                : status ===
-                                  "completed"
-                                  ? followUpStatusLabel(
-                                    item.status ||
-                                    "Completed"
-                                  )
-                                  : "Upcoming"}
+                            {completed
+                              ? completionLabel(item)
+                              : carried
+                                ? "Due today · Carried over"
+                                : status === "today"
+                                  ? "Due today"
+                                  : status === "overdue"
+                                    ? "Overdue"
+                                    : "Upcoming"}
                           </span>
 
                           <span
@@ -2715,6 +2541,17 @@ export default function FollowUps({
                             </span>
                           )}
 
+                          {getAttemptCount(item) > 0 && (
+                            <span>
+                              Attempts {getAttemptCount(item)}/{MAX_ATTEMPTS}
+                              {completed
+                                ? ""
+                                : ` · Last: ${followUpStatusLabel(
+                                  item.attempts?.[item.attempts.length - 1]?.outcome
+                                )}`}
+                            </span>
+                          )}
+
                           {item.createdAt && (
                             <span className="followup-created-time">
                               Created{" "}
@@ -2746,7 +2583,7 @@ export default function FollowUps({
                          <div className="followup-row-status-control">
                           <span
                             className={`followup-row-status-dot ${
-                              isCompleted(item)
+                              completed
                                 ? "completed"
                                 : "pending"
                             }`}
@@ -2754,38 +2591,39 @@ export default function FollowUps({
 
                           <select
                             className="followup-row-status-select"
-                            value={
-                              FOLLOW_UP_STATUS_OPTIONS.some(
-                                (option) =>
-                                  option.value === item.status
-                              )
-                                ? item.status
-                                : ""
-                            }
-                            onChange={(event) =>
-                              updateFollowUpStatus(
+                            value={completed ? "done" : ""}
+                            onChange={(event) => {
+                              if (!event.target.value) return;
+
+                              setOutcomeRequest({
                                 item,
-                                event.target.value
-                              )
-                            }
-                            disabled={
-                              updatingStatusId === item._id
-                            }
+                                outcome: event.target.value,
+                              });
+                            }}
+                            disabled={completed}
                             aria-label="Update follow-up status"
                           >
-                            <option value="">
-                              Status
-                            </option>
-
-                            {FOLLOW_UP_STATUS_OPTIONS.map(
-                              (option) => (
-                                <option
-                                  key={option.value}
-                                  value={option.value}
-                                >
-                                  {option.label}
+                            {completed ? (
+                              <option value="done">
+                                {followUpStatusLabel(item.status)}
+                              </option>
+                            ) : (
+                              <>
+                                <option value="">
+                                  Status
                                 </option>
-                              )
+
+                                {FOLLOW_UP_OUTCOMES.map(
+                                  (option) => (
+                                    <option
+                                      key={option.value}
+                                      value={option.value}
+                                    >
+                                      {option.label}
+                                    </option>
+                                  )
+                                )}
+                              </>
                             )}
                           </select>
                         </div>
@@ -2830,6 +2668,7 @@ export default function FollowUps({
                         <button
                           type="button"
                           title="Reschedule follow-up"
+                          disabled={completed}
                           onClick={() =>
                             openSchedule(
                               item.lead,
@@ -2871,6 +2710,16 @@ export default function FollowUps({
             </div>
           )}
         </section>
+      )}
+
+      {outcomeRequest && (
+        <FollowUpOutcomeModal
+          item={outcomeRequest.item}
+          initialOutcome={outcomeRequest.outcome}
+          token={getToken()}
+          onSaved={handleOutcomeSaved}
+          onClose={() => setOutcomeRequest(null)}
+        />
       )}
 
       {showModal && (

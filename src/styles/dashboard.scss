@@ -5530,6 +5530,36 @@
   background: #ef4444;
 }
 
+.followup-row.carried::before {
+  background: #ef4444;
+}
+
+.followup-status-badge.carried {
+  color: #dc2626;
+  background: #fff0f0;
+  border: 1px solid #ffd0d0;
+}
+
+.followup-row.today.carried .followup-date strong {
+  color: #dc2626;
+}
+
+.followup-status-hint {
+  margin: 4px 0 12px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.followup-actions button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.dash-follow.overdue small {
+  color: #dc2626;
+  font-weight: 700;
+}
+
 .followup-row.completed::before {
   background: #10b981;
 }
@@ -5991,6 +6021,23 @@
 .followups-calendar-event.priority-low {
   background: #eefaf6;
   color: #087f65;
+}
+
+/* Lifecycle colours win over the priority colours above. */
+.followups-calendar-event.overdue,
+.followups-calendar-event.carried {
+  background: #fff0f0;
+  color: #dc2626;
+}
+
+.followups-calendar-event.overdue small,
+.followups-calendar-event.carried small {
+  color: #c97979;
+}
+
+.followups-calendar-event.completed {
+  background: #ecfdf5;
+  color: #059669;
 }
 
 .followups-calendar-more {

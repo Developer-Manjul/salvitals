@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildApiUrl } from "../config/api";
+import {
+    dateKey,
+    getCalendarDateKey,
+    getFollowUpBucket,
+    isCarriedOver,
+    notifyFollowUpsChanged,
+} from "../utils/followUpLifecycle";
+import useNow from "../utils/useNow";
 
 function getToken() {
     return (
@@ -47,18 +55,6 @@ function getInitials(name = "") {
             .slice(0, 2)
             .toUpperCase() || "U"
     );
-}
-
-function dateKey(value) {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return "";
-
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
 }
 
 function formatCalendarTime(value) {
@@ -143,45 +139,6 @@ function buildCalendarDays(monthDate) {
     }
 
     return days;
-}
-
-function getFollowUpStatus(item) {
-    const status = String(
-        item?.status || ""
-    ).toLowerCase();
-
-    if (
-        status === "completed" ||
-        status === "complete" ||
-        status === "done"
-    ) {
-        return "completed";
-    }
-
-    const time = new Date(
-        item?.date
-    ).getTime();
-
-    if (!Number.isFinite(time)) {
-        return "upcoming";
-    }
-
-    if (time < Date.now()) {
-        return "overdue";
-    }
-
-    const today = new Date();
-    const target = new Date(item.date);
-
-    if (
-        target.getFullYear() === today.getFullYear() &&
-        target.getMonth() === today.getMonth() &&
-        target.getDate() === today.getDate()
-    ) {
-        return "today";
-    }
-
-    return "upcoming";
 }
 
 function normalizeFollowUp(
@@ -327,6 +284,8 @@ export default function Calendar({
 
     const [formError, setFormError] =
         useState("");
+
+    const now = useNow();
 
     const loadCalendarData =
         async () => {
@@ -482,8 +441,9 @@ export default function Calendar({
             allFollowUps.forEach(
                 (item) => {
                     const key =
-                        dateKey(
-                            item.date
+                        getCalendarDateKey(
+                            item,
+                            now
                         );
 
                     if (!key) return;
@@ -497,7 +457,7 @@ export default function Calendar({
             );
 
             return map;
-        }, [allFollowUps]);
+        }, [allFollowUps, now]);
 
     const updateForm = (
         field,
@@ -906,6 +866,7 @@ export default function Calendar({
                     note: "",
                 });
 
+                notifyFollowUpsChanged();
                 await loadCalendarData();
             } catch (err) {
                 console.error(
@@ -961,7 +922,7 @@ export default function Calendar({
         ).format(calendarMonth);
 
     const todayKey =
-        dateKey(new Date());
+        dateKey(now);
 
     const openLead = (
         leadId
@@ -1152,14 +1113,21 @@ export default function Calendar({
                                                             item
                                                         ) => {
                                                             const status =
-                                                                getFollowUpStatus(
-                                                                    item
+                                                                getFollowUpBucket(
+                                                                    item,
+                                                                    now
+                                                                );
+
+                                                            const carried =
+                                                                isCarriedOver(
+                                                                    item,
+                                                                    now
                                                                 );
 
                                                             return (
                                                                 <button
                                                                     type="button"
-                                                                    className={`followups-calendar-event ${status}`}
+                                                                    className={`followups-calendar-event ${status} ${carried ? "carried" : ""}`}
                                                                     key={
                                                                         item._id
                                                                     }
@@ -1182,6 +1150,9 @@ export default function Calendar({
                                                                     </strong>
 
                                                                     <small>
+                                                                        {carried
+                                                                            ? `From ${new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short" }).format(new Date(item.date))} · `
+                                                                            : ""}
                                                                         {item.purpose ||
                                                                             "Follow-up"}
                                                                     </small>
