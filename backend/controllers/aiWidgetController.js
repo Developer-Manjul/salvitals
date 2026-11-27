@@ -148,15 +148,16 @@ const apiOrigin = "https://salevitals.com";
   width: 60px;
   height: 60px;
   border: 0;
-  border-radius: 18px;
-  background: var(--ai-color);
+  border-radius: 50%;
+  background-color: var(--ai-color);
   color: var(--ai-text);
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow:
-    0 12px 30px rgba(16, 24, 40, 0.18),
-    0 4px 12px rgba(16, 24, 40, 0.08);
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 12px 30px rgba(16, 24, 40, 0.22),
+    0 4px 12px rgba(16, 24, 40, 0.1);
   cursor: pointer;
   z-index: 2147483646;
   transition:
@@ -165,36 +166,43 @@ const apiOrigin = "https://salevitals.com";
 }
 
 
+/* Greeting popup. The card is solid: no blur, filter or transparency is ever
+   applied to it or to the text inside it. */
 #popup-message {
   position: fixed;
   right: 22px;
-  bottom: 98px;
+  bottom: 102px;
   width: max-content;
-  max-width: 300px;
-  padding: 14px 18px;
-  background: rgba(255, 255, 255, 0.76);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  backdrop-filter: blur(18px) saturate(170%);
-  color: #1f2937;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: 18px;
+  max-width: min(360px, calc(100vw - 44px));
+  border: 1.5px solid var(--ai-color);
+  border-radius: 22px;
+  background-color: #ffffff;
+  color: #0f172a;
   box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.06),
-    0 18px 44px rgba(15, 23, 42, 0.14),
-    0 4px 12px rgba(15, 23, 42, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 12px;
+    0 22px 50px rgba(15, 23, 42, 0.16),
+    0 6px 16px rgba(15, 23, 42, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14.5px;
+  font-style: normal;
   font-weight: 500;
   line-height: 1.5;
+  /* Stop the host website's text styles leaking into the widget. */
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: left;
+  text-indent: 0;
+  text-shadow: none;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   z-index: 2147483646;
   display: none;
-  overflow-wrap: anywhere;
   transform-origin: bottom right;
+  /* "backwards" leaves no transform behind, so resting text stays sharp. */
   animation:
-    popupSlideIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both,
-    popupFloat 4.5s ease-in-out 0.5s infinite;
+    popupSlideIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards,
+    popupFloat 2.5s ease-in-out 0.45s infinite;
 }
 
 #popup-message.show {
@@ -207,61 +215,130 @@ const apiOrigin = "https://salevitals.com";
   animation-play-state: running, paused;
 }
 
+#popup-message.closing {
+  pointer-events: none;
+  animation: popupClose 0.22s cubic-bezier(0.4, 0, 0.7, 0.2) forwards;
+}
+
+#popup-message.closing * {
+  pointer-events: none;
+}
+
 #popup-message-open {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 13px;
   width: 100%;
-  padding: 0;
+  padding: 15px 24px 15px 15px;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   color: inherit;
   font: inherit;
-  line-height: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 #popup-message-open:focus-visible {
   outline: 2px solid var(--ai-color);
-  outline-offset: 4px;
-  border-radius: 6px;
-  box-shadow: 0 0 0 7px rgba(15, 23, 42, 0.28);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(15, 23, 42, 0.28);
+}
+
+#popup-message-avatar {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ai-color);
+  color: var(--ai-text);
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.1),
+    0 4px 10px rgba(15, 23, 42, 0.14);
+}
+
+#popup-message-avatar.has-logo {
+  background: #ffffff;
+}
+
+#popup-message-avatar img {
+  width: 100%;
+  height: 100%;
+  padding: 5px;
+  object-fit: contain;
+}
+
+#popup-message-avatar svg {
+  width: 25px;
+  height: 25px;
+}
+
+.popup-message-divider {
+  flex: 0 0 1px;
+  align-self: stretch;
+  margin: 5px 0;
+  background: rgba(15, 23, 42, 0.12);
+}
+
+#popup-message-text {
+  display: block;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
 #popup-message-close {
   position: absolute;
-  top: -10px;
-  right: -8px;
-  z-index: 1;
-  width: 24px;
-  height: 24px;
+  top: -13px;
+  right: -9px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.94);
-  color: #64748b;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
-  font: 400 17px/1 Arial, Helvetica, sans-serif;
+  background-color: #ffffff;
+  color: #475569;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.16);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition:
     transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    background 0.2s ease,
+    background-color 0.2s ease,
     color 0.2s ease,
     box-shadow 0.2s ease;
 }
 
+/* A 44px touch target around the 30px circle. */
+#popup-message-close::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
+
+#popup-message-close svg {
+  width: 13px;
+  height: 13px;
+}
+
 #popup-message-close:hover {
-  border-color: rgba(15, 23, 42, 0.16);
-  background: var(--ai-color);
+  background-color: var(--ai-color);
   color: var(--ai-text);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.24);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.26);
   transform: rotate(90deg) scale(1.08);
 }
 
 #popup-message-close:active {
-  transform: rotate(90deg) scale(0.94);
+  transform: rotate(90deg) scale(0.92);
 }
 
 #popup-message-close:focus-visible {
@@ -270,18 +347,20 @@ const apiOrigin = "https://salevitals.com";
   box-shadow: 0 0 0 5px rgba(15, 23, 42, 0.28);
 }
 
-/* Pointer toward the launcher. It sits wholly below the card so the two
-   translucent surfaces never overlap. */
+/* Speech pointer toward the launcher. */
 #popup-message::after {
   content: "";
   position: absolute;
   right: 22px;
-  top: 100%;
-  width: 18px;
-  height: 9px;
-  background: rgba(255, 255, 255, 0.86);
-  -webkit-clip-path: polygon(0 0, 100% 0, 50% 100%);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  bottom: -8px;
+  width: 16px;
+  height: 16px;
+  background-color: #ffffff;
+  border-right: 1.5px solid var(--ai-color);
+  border-bottom: 1.5px solid var(--ai-color);
+  border-bottom-right-radius: 4px;
+  pointer-events: none;
+  transform: rotate(45deg);
 }
 
 /* Moved above a website button, so there is nothing to point at. */
@@ -289,47 +368,95 @@ const apiOrigin = "https://salevitals.com";
   display: none;
 }
 
-/* Tint the glass with the assistant's own theme colour. */
+/* Gradients and glows built from the assistant's own theme colour. */
 @supports (color: color-mix(in srgb, red 10%, white)) {
   #popup-message {
+    border-color: transparent;
     background:
+      radial-gradient(
+          circle at 100% 0%,
+          color-mix(in srgb, var(--ai-color) 17%, transparent) 0 34px,
+          color-mix(in srgb, var(--ai-color) 7%, transparent) 35px 62px,
+          transparent 63px
+        )
+        padding-box,
+      radial-gradient(
+          130px 90px at 0% 100%,
+          color-mix(in srgb, var(--ai-color) 11%, transparent),
+          transparent 72%
+        )
+        padding-box,
       linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--ai-color) 11%, transparent),
-        transparent 65%
-      ),
-      rgba(255, 255, 255, 0.76);
-    border-color: color-mix(
-      in srgb,
-      var(--ai-color) 22%,
-      rgba(255, 255, 255, 0.7)
-    );
+          135deg,
+          #ffffff 45%,
+          color-mix(in srgb, var(--ai-color) 7%, #ffffff)
+        )
+        padding-box,
+      linear-gradient(
+          135deg,
+          color-mix(in srgb, var(--ai-color) 72%, #ffffff),
+          color-mix(in srgb, var(--ai-color) 18%, #ffffff) 50%,
+          color-mix(in srgb, var(--ai-color) 58%, #ffffff)
+        )
+        border-box;
     box-shadow:
-      0 0 0 1px rgba(15, 23, 42, 0.06),
-      0 18px 44px color-mix(in srgb, var(--ai-color) 18%, transparent),
-      0 8px 24px rgba(15, 23, 42, 0.1),
-      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      /* Neutral edge, so very light themes still show on a white page. */
+      0 0 0 1px rgba(15, 23, 42, 0.07),
+      0 0 0 4px color-mix(in srgb, var(--ai-color) 8%, transparent),
+      0 10px 24px color-mix(in srgb, var(--ai-color) 17%, transparent),
+      0 24px 60px color-mix(in srgb, var(--ai-color) 24%, transparent),
+      0 6px 18px rgba(15, 23, 42, 0.09),
+      inset 0 1px 0 #ffffff;
   }
 
   #popup-message::after {
-    background: color-mix(
-      in srgb,
-      var(--ai-color) 10%,
-      rgba(255, 255, 255, 0.9)
+    background-color: color-mix(in srgb, var(--ai-color) 7%, #ffffff);
+    border-color: color-mix(in srgb, var(--ai-color) 55%, #ffffff);
+  }
+
+  .popup-message-divider {
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--ai-color) 34%, transparent),
+      transparent
     );
   }
-}
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #popup-message {
-    background-color: rgba(255, 255, 255, 0.97);
+  #popup-message-close {
+    border-color: color-mix(in srgb, var(--ai-color) 24%, #ffffff);
+  }
+
+  #launcher {
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--ai-color) 82%, #ffffff),
+      var(--ai-color) 48%,
+      color-mix(in srgb, var(--ai-color) 72%, #000000)
+    );
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.06),
+      0 0 0 5px color-mix(in srgb, var(--ai-color) 17%, transparent),
+      0 0 0 10px color-mix(in srgb, var(--ai-color) 7%, transparent),
+      0 12px 30px color-mix(in srgb, var(--ai-color) 46%, transparent),
+      0 4px 12px rgba(16, 24, 40, 0.14),
+      inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  }
+
+  #launcher:hover {
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.06),
+      0 0 0 6px color-mix(in srgb, var(--ai-color) 22%, transparent),
+      0 0 0 12px color-mix(in srgb, var(--ai-color) 9%, transparent),
+      0 18px 40px color-mix(in srgb, var(--ai-color) 56%, transparent),
+      0 6px 16px rgba(16, 24, 40, 0.16),
+      inset 0 1px 1px rgba(255, 255, 255, 0.45);
   }
 }
 
 @keyframes popupSlideIn {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(16px) scale(0.95);
   }
   to {
     opacity: 1;
@@ -337,24 +464,47 @@ const apiOrigin = "https://salevitals.com";
   }
 }
 
-/* Upward only, so it never drops onto the launcher. */
+@keyframes popupClose {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.93);
+  }
+}
+
+/* A margin, not a transform, so the text moves in whole pixels and stays
+   sharp. Upward only, so it never drops onto the launcher. */
 @keyframes popupFloat {
   0%, 100% {
-    translate: 0 0;
+    margin-bottom: 0;
   }
   50% {
-    translate: 0 -4px;
+    margin-bottom: 3px;
   }
 }
 
 @media (max-width: 520px) {
   #popup-message {
     right: 14px;
-    bottom: 82px;
-    max-width: min(300px, calc(100vw - 90px));
-    padding: 12px 14px;
-    border-radius: 16px;
-    font-size: 12px;
+    bottom: 92px;
+    max-width: min(320px, calc(100vw - 28px));
+    border-radius: 19px;
+    font-size: 13.5px;
+  }
+
+  #popup-message-open {
+    gap: 10px;
+    padding: 12px 22px 12px 12px;
+  }
+
+  #popup-message-avatar {
+    flex-basis: 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  #popup-message-avatar svg {
+    width: 21px;
+    height: 21px;
   }
 }
 
@@ -366,7 +516,7 @@ const apiOrigin = "https://salevitals.com";
   border-radius: inherit;
   opacity: 0;
   pointer-events: none;
-  animation: launcherPulse 3s ease-out infinite;
+  animation: launcherPulse 2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
 }
 
 #launcher.chat-open::after {
@@ -375,21 +525,17 @@ const apiOrigin = "https://salevitals.com";
 
 @keyframes launcherPulse {
   0% {
-    opacity: 0.45;
+    opacity: 0.55;
     transform: scale(1);
   }
-  60%, 100% {
+  75%, 100% {
     opacity: 0;
-    transform: scale(1.32);
+    transform: scale(1.4);
   }
 }
 
-
 #launcher:hover {
   transform: translateY(-2px);
-  box-shadow:
-    0 16px 36px rgba(16, 24, 40, 0.22),
-    0 5px 14px rgba(16, 24, 40, 0.10);
 }
 
 #launcher:active {
@@ -884,7 +1030,6 @@ const apiOrigin = "https://salevitals.com";
     bottom: 14px;
     width: 58px;
     height: 58px;
-    border-radius: 17px;
   }
 
   #launcher.chat-open {
@@ -967,10 +1112,12 @@ const apiOrigin = "https://salevitals.com";
 
 @media (prefers-reduced-motion: reduce) {
   #launcher::after,
-  #popup-message {
+  #popup-message,
+  #popup-message.closing {
     animation: none;
   }
 
+  #launcher,
   #popup-message-close {
     transition: none;
   }
@@ -993,13 +1140,19 @@ const apiOrigin = "https://salevitals.com";
     type="button"
     aria-label="Open chat"
   >
+    <span id="popup-message-avatar" aria-hidden="true"></span>
+    <span class="popup-message-divider" aria-hidden="true"></span>
     <span id="popup-message-text"></span>
   </button>
   <button
     id="popup-message-close"
     type="button"
     aria-label="Dismiss welcome message"
-  >×</button>
+  >
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  </button>
 </div>
 
 <section id="panel" aria-live="polite">
@@ -1174,6 +1327,12 @@ const apiOrigin = "https://salevitals.com";
   var popupMessageClose =
     shadow.getElementById("popup-message-close");
 
+  var popupMessageAvatar =
+    shadow.getElementById("popup-message-avatar");
+
+  var popupAvatarSource = null;
+  var popupCloseTimer = null;
+
   var welcomeTooltipDismissKey =
     "salevitals_ai_welcome_tooltip_dismissed_" +
     assistantId;
@@ -1201,9 +1360,50 @@ const apiOrigin = "https://salevitals.com";
   }
 
   function hidePopupMessage() {
+    clearTimeout(popupCloseTimer);
+
     if (popupMessage) {
-      popupMessage.classList.remove("show");
+      popupMessage.classList.remove("show", "closing");
     }
+  }
+
+  // Fades the popup out when someone dismisses it.
+  function closePopupMessage() {
+    if (
+      !popupMessage.classList.contains("show") ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      hidePopupMessage();
+      return;
+    }
+
+    popupMessage.classList.add("closing");
+    popupCloseTimer = setTimeout(hidePopupMessage, 220);
+  }
+
+  // The assistant's logo, or the chat icon if it has none or it fails to load.
+  function renderPopupAvatar(logoUrl) {
+    if (popupAvatarSource === logoUrl) {
+      return;
+    }
+
+    popupAvatarSource = logoUrl;
+    popupMessageAvatar.innerHTML = "";
+    popupMessageAvatar.classList.toggle("has-logo", Boolean(logoUrl));
+
+    if (!logoUrl) {
+      popupMessageAvatar.innerHTML = iconHtml;
+      return;
+    }
+
+    var image = document.createElement("img");
+    image.alt = "";
+    image.onerror = function () {
+      popupMessageAvatar.classList.remove("has-logo");
+      popupMessageAvatar.innerHTML = iconHtml;
+    };
+    image.src = logoUrl;
+    popupMessageAvatar.appendChild(image);
   }
 
   function dismissWelcomeTooltip() {
@@ -1221,7 +1421,7 @@ const apiOrigin = "https://salevitals.com";
       );
     }
 
-    hidePopupMessage();
+    closePopupMessage();
 
     if (popupTimer) {
       clearTimeout(popupTimer);
@@ -1529,6 +1729,8 @@ const apiOrigin = "https://salevitals.com";
       String(
         assistant.logoUrl || ""
       ).trim();
+
+    renderPopupAvatar(logoUrl);
 
     if (logoUrl) {
       var logo =
