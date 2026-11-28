@@ -286,7 +286,7 @@ if (response.ok && data.success) {
   setBilling(data);
 
   const activeAddons = Object.entries(data.addons || {})
-    .filter(([_, addon]) => addon?.enabled === true)
+    .filter(([id, addon]) => id !== "pharmacy_invoice" && addon?.enabled === true)
     .map(([id, addon]) => ({
       id,
       quantity: 1,
@@ -375,17 +375,20 @@ if (response.ok && data.success) {
           ? 699
           : 180;
 
-  const selectedAddonsSubtotal = selectedAddons.reduce((sum, item) => {
-  const addon = ADDONS[item.id];
+  const selectedAddonsSubtotal = selectedAddons
+    .filter((item) => item.id !== "pharmacy_invoice")
+    .reduce((sum, item) => {
+      const addon = ADDONS[item.id];
 
-  return sum + (
-    addon
-      ? (currency === "INR" ? addon.price : addon.usdPrice) *
-        Number(item.quantity || 1) *
-        Number(selectedMonths || 1)
-      : 0
-  );
-}, 0);
+      return sum + (
+        addon
+          ? (currency === "INR" ? addon.price : addon.usdPrice) *
+            Number(item.quantity || 1) *
+            Number(selectedMonths || 1)
+          : 0
+      );
+    }, 0);
+
 
   
 const [voucherApplied, setVoucherApplied] = useState(false);
@@ -537,7 +540,7 @@ const isUpgrade =
       body: JSON.stringify({
         planId,
         period: selectedMonths,
-        selectedAddons,
+        selectedAddons: selectedAddons.filter((item) => item.id !== "pharmacy_invoice"),
       }),
     }
   );
@@ -641,7 +644,9 @@ const handleSubscriptionPayment = async () => {
         period: selectedMonths,
         country,
         orderType: "subscription",
-        selectedAddons: selectedAddons.map((item) => ({ addonType: item.id, quantity: Number(item.quantity || 1) })),
+        selectedAddons: selectedAddons
+          .filter((item) => item.id !== "pharmacy_invoice")
+          .map((item) => ({ addonType: item.id, quantity: Number(item.quantity || 1) })),
         voucherCode: voucherApplied ? voucherCode.trim().toUpperCase() : "",
       }),
     });
@@ -1765,7 +1770,7 @@ const handleSubscriptionPayment = async () => {
               </div>
 
               <div style={{ display: "grid", gap: "9px" }}>
-                {Object.values(ADDONS).map((addon) => {
+                {Object.values(ADDONS).filter((addon) => addon.id !== "pharmacy_invoice").map((addon) => {
                   const selected = selectedAddons.find((item) => item.id === addon.id);
                   const addonFeatures = {
                     whatsapp_leads: [
@@ -1968,10 +1973,10 @@ const handleSubscriptionPayment = async () => {
                 </strong>
               </div>
 
-              {selectedAddons.length > 0 && (
+              {selectedAddons.some((item) => item.id !== "pharmacy_invoice") && (
                 <>
                   <div className="summary-divider" />
-                  {selectedAddons.map((item) => {
+                  {selectedAddons.filter((item) => item.id !== "pharmacy_invoice").map((item) => {
                     const addon = ADDONS[item.id];
                     if (!addon) return null;
                     return (

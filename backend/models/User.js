@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const addonSchema = new mongoose.Schema(
@@ -13,6 +14,79 @@ const addonSchema = new mongoose.Schema(
         },
 
         used: {
+            type: Number,
+            default: 0,
+        },
+
+        months: {
+            type: Number,
+            default: 0,
+        },
+
+        unitPrice: {
+            type: Number,
+            default: 0,
+        },
+
+        startsAt: {
+            type: Date,
+            default: null,
+        },
+
+        expiresAt: {
+            type: Date,
+            default: null,
+        },
+
+        orderId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Order",
+            default: null,
+        },
+
+        razorpayOrderId: {
+            type: String,
+            trim: true,
+            default: "",
+        },
+
+        paymentId: {
+            type: String,
+            trim: true,
+            default: "",
+        },
+    },
+    {
+        _id: false,
+    }
+);
+
+// Separate schema for WhatsApp Lead Notifications
+const whatsappLeadsSchema = new mongoose.Schema(
+    {
+        enabled: {
+            type: Boolean,
+            default: false,
+        },
+
+        // Paid add-on credits
+        quota: {
+            type: Number,
+            default: 0,
+        },
+
+        used: {
+            type: Number,
+            default: 0,
+        },
+
+        // Free credits included with active CRM subscription
+        freeQuota: {
+            type: Number,
+            default: 200,
+        },
+
+        freeUsed: {
             type: Number,
             default: 0,
         },
@@ -223,7 +297,7 @@ const userSchema = new mongoose.Schema(
             default: "user",
         },
 
-                // Assigned voucher for subscription checkout
+        // Assigned voucher for subscription checkout
         assignedVoucher: {
             code: {
                 type: String,
@@ -231,23 +305,28 @@ const userSchema = new mongoose.Schema(
                 uppercase: true,
                 default: "",
             },
+
             discountAmount: {
                 type: Number,
                 default: 500,
                 min: 0,
             },
+
             isUsed: {
                 type: Boolean,
                 default: false,
             },
+
             assignedAt: {
                 type: Date,
                 default: null,
             },
+
             usedAt: {
                 type: Date,
                 default: null,
             },
+
             orderId: {
                 type: mongoose.Schema.Types.ObjectId,
                 ref: "Order",
@@ -345,7 +424,7 @@ const userSchema = new mongoose.Schema(
                 default: false,
             },
 
-                        // Razorpay AutoPay
+            // Razorpay AutoPay
             autoRenew: {
                 type: Boolean,
                 default: false,
@@ -389,10 +468,13 @@ const userSchema = new mongoose.Schema(
         },
 
         addons: {
+            // WhatsApp Lead Notifications
             whatsapp_leads: {
-                type: addonSchema,
+                type: whatsappLeadsSchema,
                 default: () => ({}),
             },
+
+            // Other add-ons remain unchanged
             contacts: {
                 type: addonSchema,
                 default: () => ({}),

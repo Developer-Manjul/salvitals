@@ -2170,15 +2170,23 @@ const billingHistory = billing?.billingHistory || [];
 
   const whatsappAddon = billing?.addons?.whatsapp_leads || {};
 
-if (whatsappAddon.enabled) {
-  purchasedAddonUsage.push({
-    id: "whatsapp_leads",
-    title: "WhatsApp Lead Notifications",
-    used: Number(whatsappAddon.used || 0),
-    limit: Number(whatsappAddon.quota || 0),
-    remaining: Number(whatsappAddon.remaining || 0),
-    unit: "leads",
-  });
+  if (isActive) {
+    const freeQuota = Number(whatsappAddon.freeQuota ?? 200);
+    const freeUsed = Number(whatsappAddon.freeUsed || 0);
+    const paidQuota = Number(whatsappAddon.quota || 0);
+    const paidUsed = Number(whatsappAddon.used || 0);
+
+    const totalQuota = freeQuota + paidQuota;
+    const totalUsed = freeUsed + paidUsed;
+
+    purchasedAddonUsage.push({
+      id: "whatsapp_leads",
+      title: "WhatsApp Lead Notifications",
+      used: totalUsed,
+      limit: totalQuota,
+      remaining: Math.max(totalQuota - totalUsed, 0),
+      unit: "leads",
+    });
   }
   
   // Extra Contacts Add-on
@@ -2835,7 +2843,29 @@ if (whatsappAddon.enabled) {
                   <span>additional {addon.unit || ""} per pack</span>
                 </div>
 
-                {isEnabled && (
+                {isWhatsAppLeads ? (
+                  <div className="billing-addon-current">
+                    <span>Free credits remaining</span>
+                    <strong>
+                      {Math.max(
+                        Number(addon.addon?.freeQuota ?? 200) -
+                        Number(addon.addon?.freeUsed || 0),
+                        0
+                      ).toLocaleString("en-IN")}
+                    </strong>
+
+                    <span style={{ display: "block", marginTop: "8px" }}>
+                      Paid credits remaining
+                    </span>
+                    <strong>
+                      {Math.max(
+                        Number(addon.addon?.quota || 0) -
+                        Number(addon.addon?.used || 0),
+                        0
+                      ).toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                ) : isEnabled && (
                   <div className="billing-addon-current">
                     <span>Current remaining</span>
                     <strong>
@@ -2939,13 +2969,7 @@ export default function Settings({
       .trim()
       .toLowerCase() === "healthcare";
 
-  const whatsappLeadsAddon = billing?.addons?.whatsapp_leads;
-
-  const hasWhatsAppLeadsAddon =
-    whatsappLeadsAddon?.enabled === true &&
-    whatsappLeadsAddon?.status === "active" &&
-    whatsappLeadsAddon?.expiresAt &&
-    new Date(whatsappLeadsAddon.expiresAt).getTime() > Date.now() &&
+  const hasActiveCRMSubscription =
     billing?.subscription?.status === "active" &&
     billing?.subscription?.expiresAt &&
     new Date(billing.subscription.expiresAt).getTime() > Date.now();
@@ -2972,14 +2996,14 @@ export default function Settings({
   (requestedTab !== "Pharmacy" || showPharmacy) &&
   (
     requestedTab !== "WhatsApp Lead Notifications" ||
-    hasWhatsAppLeadsAddon
+    hasActiveCRMSubscription
   )
         ? requestedTab
         : visibleTabs.includes("Business Profile")
           ? "Business Profile"
           : visibleTabs[0] || ""
     );
-  }, [isHealthcare, initialTab, user, billing, hasWhatsAppLeadsAddon, showPharmacy]);
+  }, [isHealthcare, initialTab, user, billing, hasActiveCRMSubscription, showPharmacy]);
 
   const renderContent = () => {
     switch (activeTab) {
@@ -3008,9 +3032,18 @@ export default function Settings({
         return <LeadStagesContent />;
 
       case "WhatsApp Lead Notifications":
-  return hasWhatsAppLeadsAddon
-    ? <LeadWhatsAppSettings />
-    : null;
+        return hasActiveCRMSubscription
+          ? <LeadWhatsAppSettings />
+          : (
+              <div style={{
+                padding: "20px",
+                background: "#fff8e8",
+                borderRadius: "12px",
+                color: "#8a5b13"
+              }}>
+                Please activate an active CRM subscription to use WhatsApp Lead Notifications.
+              </div>
+            );
 
       case "Notification Settings":
         return (
@@ -3071,7 +3104,7 @@ export default function Settings({
             }
 
             if (item === "WhatsApp Lead Notifications") {
-              return Boolean(hasWhatsAppLeadsAddon);
+              return Boolean(hasActiveCRMSubscription);
             }
 
             return true;

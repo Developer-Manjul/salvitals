@@ -424,6 +424,7 @@ async function sendInvoiceIfNeeded(
     }
 }
 
+
 async function activateSubscription(order) {
     const user = await User.findById(order.userId);
 
@@ -461,16 +462,16 @@ async function activateSubscription(order) {
         normalizePlanId(previousSubscription.planId) === planId;
 
     const dates = isRenewal
-    ? (() => {
-          const expiresAt = addPlanDays(previousExpiry, period);
+        ? (() => {
+              const expiresAt = addPlanDays(previousExpiry, period);
 
-          return {
-              startedAt: previousSubscription.startedAt || new Date(),
-              expiresAt,
-              nextBillingAt: expiresAt,
-          };
-      })()
-    : getSubscriptionDates(period);
+              return {
+                  startedAt: previousSubscription.startedAt || new Date(),
+                  expiresAt,
+                  nextBillingAt: expiresAt,
+              };
+          })()
+        : getSubscriptionDates(period);
 
     const existingSetupFeePaid = Boolean(
         previousSubscription.setupFeePaid
@@ -514,6 +515,20 @@ async function activateSubscription(order) {
         setupFeePaid,
     };
 
+    // WhatsApp free credits are one-time credits.
+    // Preserve existing usage on renewal, expiry or reactivation.
+    const whatsappAddon = user.addons?.whatsapp_leads;
+
+    if (whatsappAddon) {
+        whatsappAddon.freeQuota = Number(
+            whatsappAddon.freeQuota ?? 200
+        );
+
+        whatsappAddon.freeUsed = Number(
+            whatsappAddon.freeUsed ?? 0
+        );
+    }
+
     // Activate add-ons purchased with the subscription.
     const purchasedAddons = Array.isArray(order.addons)
         ? order.addons
@@ -549,13 +564,16 @@ async function activateSubscription(order) {
                 ? addon.startsAt || now
                 : now;
 
-            const addonMonths = Number(purchased.months || order.period) || 1;
+            const addonMonths = Number(
+                purchased.months || order.period
+            ) || 1;
 
             const expiresAt = existingActive
                 ? addMonths(existingExpiry, addonMonths)
                 : addMonths(now, addonMonths);
 
             addon.enabled = true;
+
             addon.quota = isPharmacy
                 ? 0
                 : Number(existingActive ? addon.quota || 0 : 0) +
@@ -584,6 +602,7 @@ async function activateSubscription(order) {
 
     return user;
 }
+
 
 async function activateAddon(
     order
@@ -718,9 +737,7 @@ if (alreadyActivated) {
         user.addons = {};
     }
 
-    user.addons[
-        addonType
-    ] = {
+    const updatedAddon = {
         enabled: true,
         quota,
         used,
@@ -728,15 +745,17 @@ if (alreadyActivated) {
         unitPrice,
         startsAt,
         expiresAt,
-        orderId:
-            order._id,
-        razorpayOrderId:
-            order.razorpayOrderId ||
-            "",
-        paymentId:
-            order.razorpayPaymentId ||
-            "",
+        orderId: order._id,
+        razorpayOrderId: order.razorpayOrderId || "",
+        paymentId: order.razorpayPaymentId || "",
     };
+
+    if (addonType === "whatsapp_leads") {
+        updatedAddon.freeQuota = Number(addon.freeQuota ?? 200);
+        updatedAddon.freeUsed = Number(addon.freeUsed || 0);
+    }
+
+user.addons[addonType] = updatedAddon;
 
     order.addonMonths = 1;
 

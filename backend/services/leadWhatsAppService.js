@@ -89,12 +89,44 @@ function normalizeLeadSource(value) {
     return source ? String(value).trim() : "Other";
 }
 
+
 async function reserveWhatsAppQuota(userId) {
     const now = new Date();
 
-    // Atomically reserve one notification so concurrent leads
-    // cannot exceed the purchased quota.
-    const user = await User.findOneAndUpdate(
+    // 1. First priority: Free CRM subscription credits
+    const freeReservation = await User.findOneAndUpdate(
+        {
+            _id: userId,
+            "subscription.status": "active",
+            "subscription.expiresAt": { $gt: now },
+
+            $expr: {
+                $lt: [
+                    { $ifNull: ["$addons.whatsapp_leads.freeUsed", 0] },
+                    { $ifNull: ["$addons.whatsapp_leads.freeQuota", 200] },
+                ],
+            },
+        },
+        {
+            $inc: {
+                "addons.whatsapp_leads.freeUsed": 1,
+            },
+        },
+        {
+            new: true,
+            projection: { _id: 1 },
+        }
+    );
+
+    if (freeReservation) {
+        return {
+            reserved: true,
+            bucket: "free",
+        };
+    }
+
+    // 2. Free credits exhausted: use paid add-on credits
+    const paidReservation = await User.findOneAndUpdate(
         {
             _id: userId,
 
@@ -107,18 +139,8 @@ async function reserveWhatsAppQuota(userId) {
 
             $expr: {
                 $lt: [
-                    {
-                        $ifNull: [
-                            "$addons.whatsapp_leads.used",
-                            0,
-                        ],
-                    },
-                    {
-                        $ifNull: [
-                            "$addons.whatsapp_leads.quota",
-                            0,
-                        ],
-                    },
+                    { $ifNull: ["$addons.whatsapp_leads.used", 0] },
+                    { $ifNull: ["$addons.whatsapp_leads.quota", 0] },
                 ],
             },
         },
@@ -129,39 +151,48 @@ async function reserveWhatsAppQuota(userId) {
         },
         {
             new: true,
-            projection: {
-                _id: 1,
-                "addons.whatsapp_leads.quota": 1,
-                "addons.whatsapp_leads.used": 1,
-            },
+            projection: { _id: 1 },
         }
     );
 
-    if (!user) {
+    if (paidReservation) {
         return {
-            reserved: false,
-            reason: "plan_addon_inactive_or_quota_exhausted",
+            reserved: true,
+            bucket: "paid",
         };
     }
 
     return {
-        reserved: true,
+        reserved: false,
+        reason: "free_and_paid_quota_exhausted",
     };
 }
 
-async function releaseWhatsAppQuota(userId) {
+
+
+async function releaseWhatsAppQuota(userId, bucket) {
+    if (!["free", "paid"].includes(bucket)) {
+        return;
+    }
+
+    const usedField =
+        bucket === "free"
+            ? "addons.whatsapp_leads.freeUsed"
+            : "addons.whatsapp_leads.used";
+
     await User.updateOne(
         {
             _id: userId,
-            "addons.whatsapp_leads.used": { $gt: 0 },
+            [usedField]: { $gt: 0 },
         },
         {
             $inc: {
-                "addons.whatsapp_leads.used": -1,
+                [usedField]: -1,
             },
         }
     );
 }
+
 
 async function sendLeadWhatsAppNotification(lead) {
     if (!lead?._id || !lead?.userId) {
@@ -307,7 +338,7 @@ async function sendLeadWhatsAppNotification(lead) {
         };
     }
 
-    let quotaReserved = false;
+    let quotaBucket = null;
 
     try {
         const reservation = await reserveWhatsAppQuota(lead.userId);
@@ -332,7 +363,7 @@ async function sendLeadWhatsAppNotification(lead) {
             };
         }
 
-        quotaReserved = true;
+       quotaBucket = reservation.bucket;
 
         const response = await axios.post(
             `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`,
@@ -410,9 +441,12 @@ async function sendLeadWhatsAppNotification(lead) {
         // If Meta explicitly rejects the request, release the reserved
         // quota. For network timeouts, delivery may be uncertain, so keep
         // the reservation to avoid double-counting a possibly sent message.
-        if (quotaReserved && error.response) {
+        if (quotaBucket && error.response) {
             try {
-                await releaseWhatsAppQuota(lead.userId);
+                await releaseWhatsAppQuota(
+                    lead.userId,
+                    quotaBucket
+                );
             } catch (releaseError) {
                 console.error(
                     "WHATSAPP QUOTA RELEASE ERROR:",

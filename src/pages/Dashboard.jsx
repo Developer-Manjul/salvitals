@@ -44,6 +44,7 @@ const navGroups = [
     label: "Engage",
     items: [
       ["WhatsApp Messages", "whatsapp"],
+      ["WhatsApp Lead Notifications", "whatsapp"],
     ],
   },
   
@@ -76,6 +77,7 @@ const NAV_PERMISSIONS = {
   "AI Assistant": "ai.view",
   WhatsApp: "whatsapp.view",
   "WhatsApp Messages": "whatsapp.view",
+  "WhatsApp Lead Notifications": "whatsapp.view",
   Invoices: "invoices.view",
   "Pharmacy Inventory": null,
   "Pharmacy Invoice": null,
@@ -1710,16 +1712,27 @@ export default function Dashboard() {
       return <MetaIntegrationPanel />;
     }
 
+    if (active === "WhatsApp Lead Notifications") {
+      return (
+        <Settings
+          user={user}
+          billing={billing}
+          initialTab="WhatsApp Lead Notifications"
+          showPharmacy={isHealthcareBusiness}
+        />
+      );
+    }
+
     if (active === "Settings") {
-  return (
-    <Settings
-      user={user}
-      billing={billing}
-      initialTab={settingsTab}
-      showPharmacy={isHealthcareBusiness}
-    />
-  );
-}
+      return (
+        <Settings
+          user={user}
+          billing={billing}
+          initialTab={settingsTab}
+          showPharmacy={isHealthcareBusiness}
+        />
+      );
+    }
 
     if (active === "Leads") {
       return (
@@ -1988,7 +2001,15 @@ export default function Dashboard() {
                           size={17}
                         />
 
-                        <span>
+                        <span
+                          style={name === "WhatsApp Lead Notifications" ? {
+                            fontSize: "15px",
+                            whiteSpace: "nowrap",
+                            letterSpacing: "-0.25px",
+                            flex: "1 1 auto",
+                            minWidth: 0,
+                          } : undefined}
+                        >
                           {name}
                         </span>
 
