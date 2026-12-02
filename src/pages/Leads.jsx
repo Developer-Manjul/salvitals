@@ -225,6 +225,13 @@ function getLeadSource(lead, configuredSources = []) {
   return "";
 }
 
+// Display-only: stored values stay as they are ("Google Ad").
+function sourceLabel(value = "") {
+  const text = String(value || "");
+
+  return /^google ads?$/i.test(text.trim()) ? "Google Ads" : text;
+}
+
 function getInitials(name = "") {
   const displayName = getDisplayName(name);
 
@@ -751,6 +758,12 @@ useEffect(() => {
     return [...new Set(values.map((item) => String(item).trim()).filter(Boolean))];
   }, [leadStages, leads]);
 
+  // Labels shown in the Source filter; "Google Ad" and "Google Ads" merge.
+  const sourceFilterOptions = useMemo(
+    () => [...new Set(configuredSourceOptions.map(sourceLabel))],
+    [configuredSourceOptions]
+  );
+
   const ownerOptions = useMemo(() => {
     const owners = new Set(
       DEFAULT_OWNERS
@@ -845,7 +858,7 @@ useEffect(() => {
       const matchesSource =
         sourceFilter ===
         "All sources" ||
-        displaySource ===
+        sourceLabel(displaySource) ===
         sourceFilter;
 
       const matchesStage =
@@ -1736,7 +1749,7 @@ const exportAllLeads = () => {
     ["Lead Name", (lead) => getLeadName(lead)],
     ["Phone", (lead) => getLeadPhone(lead)],
     ["Email", (lead) => lead.email],
-    ["Lead Source", (lead) => getLeadSource(lead, configuredSourceOptions)],
+    ["Lead Source", (lead) => sourceLabel(getLeadSource(lead, configuredSourceOptions))],
     ["Service", (lead) => lead.service],
     ["Owner", (lead) => getLeadOwner(lead, isHealthcare, user)],
     ["Stage", (lead) => lead.stage || "New"],
@@ -1798,12 +1811,54 @@ const exportAllLeads = () => {
   const countByCategory = (category) =>
     leads.reduce((count, lead) => count + (getLeadCategory(lead?.stage) === category ? 1 : 0), 0);
 
+  // Summary cards respect the selected date range only. The stage and source
+  // cards are counted separately on top of it, not as an intersection.
+  const dateRangeLeads = useMemo(
+    () =>
+      leads.filter((lead) =>
+        isLeadWithinDateRange(lead.createdAt, fromDate, toDate)
+      ),
+    [leads, fromDate, toDate]
+  );
+
+  const countInRange = (category) =>
+    dateRangeLeads.reduce(
+      (count, lead) =>
+        count + (getLeadCategory(lead?.stage) === category ? 1 : 0),
+      0
+    );
+
+  const stageCardActive = stageFilter !== "All stages";
+  const sourceCardActive = sourceFilter !== "All sources";
+
   const summaryCards = [
-    { key: "all", label: "Total Leads", value: leads.length },
-    { key: "new", label: "New", value: countByCategory("new") },
-    { key: "relevant", label: "Relevant", value: countByCategory("relevant") },
-    { key: "converted", label: "Converted", value: countByCategory("converted") },
-    { key: "junk", label: "Junk", value: countByCategory("junk") },
+    { key: "all", label: "Total Leads", value: dateRangeLeads.length },
+    stageCardActive
+      ? {
+        key: "stage",
+        label: stageFilter,
+        value: dateRangeLeads.reduce(
+          (count, lead) => count + (lead.stage === stageFilter ? 1 : 0),
+          0
+        ),
+      }
+      : { key: "new", label: "New", value: countInRange("new") },
+    sourceCardActive
+      ? {
+        key: "source",
+        label: sourceFilter,
+        value: dateRangeLeads.reduce(
+          (count, lead) =>
+            count +
+            (sourceLabel(getLeadSource(lead, configuredSourceOptions)) === sourceFilter
+              ? 1
+              : 0),
+          0
+        ),
+      }
+      : { key: "relevant", label: "Relevant", value: countInRange("relevant") },
+    { key: "converted", label: "Converted", value: countInRange("converted") },
+    { key: "junk", label: "Junk", value: countInRange("junk") },
   ];
 
   const enquiryTabs = [
@@ -1907,7 +1962,13 @@ const exportAllLeads = () => {
               }`}
             key={item.key}
             onClick={() => {
-              setEnquiryFilter(item.key);
+              // The stage and source cards reflect filters that are already
+              // applied, so clicking them only clears the enquiry tab.
+              setEnquiryFilter(
+                item.key === "stage" || item.key === "source"
+                  ? "all"
+                  : item.key
+              );
             }}
           >
             <span>{item.label}</span>
@@ -1988,7 +2049,7 @@ const exportAllLeads = () => {
               All Sources
             </option>
 
-            {configuredSourceOptions.map(
+            {sourceFilterOptions.map(
               (source) => (
                 <option
                   value={source}
@@ -2268,7 +2329,7 @@ const exportAllLeads = () => {
                               )}`}
                             >
                               {
-                                displaySource
+                                sourceLabel(displaySource)
                               }
                             </span>
 
@@ -2610,7 +2671,7 @@ const exportAllLeads = () => {
                           )}`}
                         >
                           {
-                            displaySource
+                            sourceLabel(displaySource)
                           }
                         </span>
 
@@ -2807,7 +2868,7 @@ const exportAllLeads = () => {
                             source
                           }
                         >
-                          {source}
+                          {sourceLabel(source)}
                         </option>
                       )
                     )}
@@ -3065,7 +3126,7 @@ const exportAllLeads = () => {
                   </span>
 
                   <strong>
-                    {getLeadSource(selectedLead, configuredSourceOptions)}
+                    {sourceLabel(getLeadSource(selectedLead, configuredSourceOptions))}
                   </strong>
                 </div>
 

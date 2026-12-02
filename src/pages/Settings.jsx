@@ -16,7 +16,8 @@ const baseSettingsGroups = [
   },
   {
     label: "CRM",
-    items: ["Lead Sources", "Lead Stages", "Services", "Pharmacy"],
+    // "Pharmacy" is no longer listed in Settings; it is managed from the Pharmacy Inventory page.
+    items: ["Lead Sources", "Lead Stages", "Services"],
   },
   {
   label: "COMMUNICATION",
