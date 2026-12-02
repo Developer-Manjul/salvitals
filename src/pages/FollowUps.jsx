@@ -744,7 +744,7 @@ function FollowUpDetails({
             <div className="followup-detail-card-head"><div><h2>Update status</h2><p>Mark what happened with this follow-up.</p></div></div>
             {terminal ? (
               <div className="followup-status-body">
-                <div className="followup-status-success">{item.status === "Completed" ? completionLabel(item) : `Completed · ${completionLabel(item)}`}. {getAttemptCount(item)} of {MAX_ATTEMPTS} attempts used.</div>
+                <div className="followup-status-success">{item.status === "Completed" || item.status === "Not interested" ? completionLabel(item) : `Completed · ${completionLabel(item)}`}. {getAttemptCount(item)} of {MAX_ATTEMPTS} attempts used.</div>
               </div>
             ) : (
               <FollowUpOutcomeCard item={item} token={getToken()} onSaved={onOutcomeSaved} />

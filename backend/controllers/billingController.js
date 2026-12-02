@@ -365,6 +365,8 @@ function buildSubscriptionFromOrder(order) {
 
 
 
+exports.buildSubscriptionFromOrder = buildSubscriptionFromOrder;
+
 exports.getCurrentBilling = async (req, res) => {
     try {
         const context = await requireBillingPermission(req, res);
@@ -1067,3 +1069,60 @@ exports.getPlans =
             });
         }
     };
+
+exports.getSubscriptionStatus = async (req, res) => {
+    try {
+        const context = await getWorkspaceContext(req);
+
+        if (!context) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required",
+            });
+        }
+
+        const {
+            getWorkspaceSubscriptionAccess,
+        } = require("../utils/subscriptionAccess");
+
+        const access = await getWorkspaceSubscriptionAccess(
+            context.workspaceOwnerId
+        );
+
+        const planId = String(access.planId || "").toLowerCase();
+
+        return res.status(200).json({
+            success: true,
+            expired: Boolean(access.expired),
+            subscription: access.active
+                ? {
+                    planId: planId === "custom" ? "enterprise" : planId,
+                    planName:
+                        access.planName ||
+                        getPlanDetails(planId)?.name ||
+                        "",
+                    expiresAt: access.expiresAt,
+                    daysRemaining: access.daysRemaining,
+                    status: "active",
+                }
+                : access.expired
+                ? {
+                    planId: planId === "custom" ? "enterprise" : planId,
+                    planName:
+                        access.planName ||
+                        getPlanDetails(planId)?.name ||
+                        "",
+                    expiresAt: access.expiresAt,
+                    status: access.status,
+                }
+                : null,
+        });
+    } catch (error) {
+        console.error("GET SUBSCRIPTION STATUS ERROR:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to check subscription status",
+        });
+    }
+};

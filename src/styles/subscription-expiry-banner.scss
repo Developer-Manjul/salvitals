@@ -1,0 +1,108 @@
+:root { --expiry-banner-h: 52px; }
+
+.expiry-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3000;
+  height: var(--expiry-banner-h);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: #fdeceb;
+  border-bottom: 1px solid #f8d3d0;
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.expiry-banner-icon { flex: none; color: #dc2626; }
+
+.expiry-banner-text {
+  margin: 0;
+  line-height: 1.4;
+  min-width: 0;
+
+  strong { font-weight: 700; }
+  .expiry-banner-date { color: #dc2626; }
+}
+
+.expiry-banner-days {
+  display: inline-block;
+  padding: 1px 9px;
+  border: 1px solid #ef4444;
+  border-radius: 999px;
+  background: #fff;
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.expiry-banner-renew {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13.5px;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .3);
+  transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+
+  svg { transition: transform .18s ease; }
+
+  &:hover {
+    color: #fff;
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+    box-shadow: 0 8px 18px rgba(37, 99, 235, .4);
+
+    svg { transform: translateX(3px); }
+  }
+
+  &:focus-visible { outline: 3px solid rgba(37, 99, 235, .35); outline-offset: 2px; }
+}
+
+// Make room for the strip on every authenticated page.
+body.has-expiry-banner {
+  #root { padding-top: var(--expiry-banner-h); box-sizing: border-box; }
+
+  .dashboard-shell,
+  .dash-main {
+    height: calc(100dvh - var(--expiry-banner-h));
+    min-height: calc(100dvh - var(--expiry-banner-h));
+  }
+
+  .dash-sidebar {
+    top: var(--expiry-banner-h);
+    height: calc(100dvh - var(--expiry-banner-h));
+    min-height: calc(100dvh - var(--expiry-banner-h));
+  }
+}
+
+@media (max-width: 720px) {
+  :root { --expiry-banner-h: 76px; }
+
+  .expiry-banner {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .expiry-banner-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .expiry-banner-renew { margin-left: 0; padding: 7px 13px; font-size: 12.5px; }
+}

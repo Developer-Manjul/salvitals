@@ -34,6 +34,8 @@ import DataProcessingAddendum from "./pages/DataProcessingAddendum";
 import TermsOfService from "./pages/TermsOfService";
 import SecurityOverview from "./pages/SecurityOverview";
 import TeamInvite from "./pages/TeamInvite";
+import SubscriptionExpiryBanner from "./components/SubscriptionExpiryBanner";
+import OverdueFollowUpModal from "./components/OverdueFollowUpModal";
 
 import { initSite } from "./js/site";
 
@@ -379,6 +381,17 @@ function CheckEmail() {
   );
 }
 
+// Common wrapper for signed-in pages; hosts the subscription expiry strip.
+function AuthenticatedLayout({ children }) {
+  return (
+    <>
+      <SubscriptionExpiryBanner />
+      {children}
+      <OverdueFollowUpModal />
+    </>
+  );
+}
+
 function Home() {
   useEffect(() => {
     initSite();
@@ -513,7 +526,7 @@ export default function App() {
     path === "/cart/" ||
     path === "/cart.html"
   ) {
-    return <Cart />;
+    return <AuthenticatedLayout><Cart /></AuthenticatedLayout>;
   }
 
   if (
@@ -522,20 +535,20 @@ export default function App() {
     path === "/invoice" ||
     path === "/invoice/"
   ) {
-    return <Invoice />;
+    return <AuthenticatedLayout><Invoice /></AuthenticatedLayout>;
   }
 
   if (
     path === "/contacts" ||
     path === "/contacts/"
   ) {
-    return <Dashboard />;
+    return <AuthenticatedLayout><Dashboard /></AuthenticatedLayout>;
   }
 
   if (
     /^\/contacts\/[^/]+$/.test(path)
   ) {
-    return <Dashboard />;
+    return <AuthenticatedLayout><Dashboard /></AuthenticatedLayout>;
   }
 
   if (
@@ -543,7 +556,7 @@ export default function App() {
     path === "/dashboard/" ||
     path === "/dashboard.html"
   ) {
-    return <Dashboard />;
+    return <AuthenticatedLayout><Dashboard /></AuthenticatedLayout>;
   }
 
   return <Home />;

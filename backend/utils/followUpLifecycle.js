@@ -92,7 +92,9 @@ const planOutcome = (
     }
 
     const completed =
-        outcome === OUTCOMES.SURGERY_DONE || attemptNumber >= MAX_ATTEMPTS;
+        outcome === OUTCOMES.SURGERY_DONE ||
+        outcome === OUTCOMES.NOT_INTERESTED ||
+        attemptNumber >= MAX_ATTEMPTS;
 
     let next = null;
 
@@ -110,7 +112,9 @@ const planOutcome = (
     const changes = {
         attemptCount: attemptNumber,
         status:
-            completed && outcome !== OUTCOMES.SURGERY_DONE
+            completed &&
+            outcome !== OUTCOMES.SURGERY_DONE &&
+            outcome !== OUTCOMES.NOT_INTERESTED
                 ? "Completed"
                 : outcome,
         completedAt: completed ? now : null,

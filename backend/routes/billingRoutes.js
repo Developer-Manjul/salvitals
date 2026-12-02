@@ -3,6 +3,7 @@ const express = require("express");
 const {
   getCurrentBilling,
   getPlans,
+  getSubscriptionStatus,
 } = require("../controllers/billingController");
 
 
@@ -16,6 +17,7 @@ const router = express.Router();
 
 router.get("/current", getCurrentBilling);
 router.get("/plans", getPlans);
+router.get("/subscription-status", getSubscriptionStatus);
 
 router.get("/autopay/status", getAutoPayStatus);
 router.post("/autopay/subscribe", createAutoPaySubscription);

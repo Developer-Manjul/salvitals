@@ -27,7 +27,18 @@ const record = (followUp, outcome, ...rest) =>
         now: NOW,
     });
 
-for (const outcome of ["No answer", "Not interested"]) {
+test("Not interested completes immediately without a next date", () => {
+    for (const attemptCount of [0, 1, 2]) {
+        const plan = record(pending({ attemptCount }), "Not interested", undefined);
+        assert.equal(plan.completed, true);
+        assert.equal(plan.changes.status, "Not interested");
+        assert.ok(plan.changes.completedAt);
+        assert.equal(plan.changes.date, undefined);
+        assert.equal(plan.attempt.outcome, "Not interested");
+    }
+});
+
+for (const outcome of ["No answer"]) {
     test(`${outcome}: attempts 1 and 2 stay pending, attempt 3 completes`, () => {
         let followUp = pending();
 

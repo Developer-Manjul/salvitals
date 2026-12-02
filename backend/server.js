@@ -91,6 +91,7 @@ const aiWidgetRoutes = require("./routes/aiWidgetRoutes");
 
 const leadSettingRoutes = require("./routes/leadSettingRoutes");
 const leadWhatsAppRoutes = require("./routes/leadWhatsAppRoutes");
+const { requireActiveSubscription } = require("./utils/subscriptionAccess");
 const seedLeadSettings = require("./utils/seedLeadSettings");
 
 app.use(
@@ -110,6 +111,23 @@ app.use(
         credentials: false,
     })
 );
+
+// Paid features: blocked while the workspace subscription is expired.
+app.use("/api/services", requireActiveSubscription);
+app.use("/api/team-members", requireActiveSubscription);
+app.use("/api/roles", requireActiveSubscription);
+app.use("/api/leads", requireActiveSubscription);
+app.use("/api/integrations", requireActiveSubscription);
+app.use("/api/notifications", requireActiveSubscription);
+app.use("/api/contacts", requireActiveSubscription);
+app.use("/api/invoices", requireActiveSubscription);
+app.use("/api/pharmacy", requireActiveSubscription);
+app.use("/api/pharmacy-invoices", requireActiveSubscription);
+app.use("/api/ai-assistant", requireActiveSubscription);
+app.use("/api/ai-knowledge", requireActiveSubscription);
+app.use("/api/ai-conversations", requireActiveSubscription);
+app.use("/api/lead-settings", requireActiveSubscription);
+app.use("/api/lead-whatsapp", requireActiveSubscription);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/payment", paymentRoutes);

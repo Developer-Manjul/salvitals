@@ -19,6 +19,7 @@ import PharmacyInvoice from "./PharmacyInvoice";
 import Pharmacy from "../components/Pharmacy";
 import AIAssistant from "./AIAssistant";
 import MetaIntegrationPanel from "./MetaIntegrationPanel";
+import SubscriptionExpiredModal from "../components/SubscriptionExpiredModal";
 
 import MetaInbox from "./MetaInbox";
 import WhatsAppInbox from "./WhatsAppInbox";
@@ -797,6 +798,60 @@ export default function Dashboard() {
 
   const [billingLoading, setBillingLoading] =
     useState(true);
+
+  // Set only when the server reports a genuinely expired subscription.
+  const [expiredSubscription, setExpiredSubscription] =
+    useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkSubscription = async () => {
+      const token =
+        sessionStorage.getItem("vitalsToken") ||
+        sessionStorage.getItem("token") ||
+        sessionStorage.getItem("salevitals_token") ||
+        localStorage.getItem("token") ||
+        localStorage.getItem("vitalsToken") ||
+        localStorage.getItem("salevitals_token") ||
+        "";
+
+      if (!token) return;
+
+      try {
+        const response = await fetch(
+          buildApiUrl("/api/billing/subscription-status"),
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (cancelled || !response.ok || !data.success) return;
+
+        setExpiredSubscription(
+          data.expired ? data.subscription || {} : null
+        );
+      } catch (error) {
+        console.error("SUBSCRIPTION STATUS ERROR:", error);
+      }
+    };
+
+    checkSubscription();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") checkSubscription();
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   // The workspace owner's speciality, as returned by the profile API.
   const [workspaceSpeciality, setWorkspaceSpeciality] =
@@ -2653,6 +2708,10 @@ export default function Dashboard() {
         </nav>
 
       </div>
+
+      {expiredSubscription && (
+        <SubscriptionExpiredModal subscription={expiredSubscription} />
+      )}
     </>
   );
 }

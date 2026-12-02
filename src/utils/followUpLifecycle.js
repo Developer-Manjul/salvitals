@@ -129,6 +129,7 @@ export function completionLabel(followUp) {
 export function outcomeCompletes(followUp, outcome) {
   return (
     outcome === SURGERY_DONE ||
+    outcome === "Not interested" ||
     getAttemptCount(followUp) + 1 >= MAX_ATTEMPTS
   );
 }
