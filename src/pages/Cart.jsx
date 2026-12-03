@@ -702,7 +702,8 @@ const handleSubscriptionPayment = async () => {
           });
           const autoPayData = await autoPayResponse.json();
           if (!autoPayResponse.ok || !autoPayData.success) {
-            setError("Your payment was successful, but AutoPay setup could not be completed. Please contact support. Do not pay again.");
+            const reason = autoPayData?.error || autoPayData?.message || "Unknown error";
+            setError(`Your payment was successful, but AutoPay could not be set up: ${reason}. Do not pay again. You can enable AutoPay later from Settings > Plan & Billing.`);
             setLoading(false);
             return;
           }
@@ -740,7 +741,7 @@ const handleSubscriptionPayment = async () => {
             },
             modal: {
               ondismiss: () => {
-                setError("AutoPay setup was cancelled. Your initial payment was successful, but auto-renewal is disabled.");
+                setError("AutoPay setup was cancelled. Your payment was successful, but auto-renewal is not active. You can enable AutoPay from Settings > Plan & Billing.");
                 setLoading(false);
                 setTimeout(() => goTo("/dashboard"), 3000);
               },

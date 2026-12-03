@@ -465,6 +465,13 @@ const userSchema = new mongoose.Schema(
                 trim: true,
                 default: "",
             },
+
+            // Razorpay subscriptions replaced by a newer one. Kept for
+            // reference; they are never cancelled automatically.
+            previousRazorpaySubscriptionIds: {
+                type: [String],
+                default: [],
+            },
         },
 
         addons: {

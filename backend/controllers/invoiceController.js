@@ -731,7 +731,19 @@ const findInvoiceCustomer = async ({
         }
 
         if (changed) {
-            await contact.save();
+            try {
+                await contact.save();
+            } catch (error) {
+                if (error?.code !== 11000) throw error;
+
+                // The phone or email already belongs to another contact
+                // record (possibly a deleted one). Leave this contact as it
+                // is; the invoice still stores the details that were entered.
+                console.warn("INVOICE CUSTOMER UPDATE SKIPPED:", {
+                    contactId: String(contact._id),
+                    conflict: Object.keys(error.keyPattern || {}),
+                });
+            }
         }
     }
 

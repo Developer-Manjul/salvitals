@@ -51,7 +51,7 @@ app.use(
     express.json({
         limit: "10mb",
         verify: (req, res, buf) => {
-            if (req.originalUrl === "/api/payment/autopay/webhook") {
+            if (/^\/api\/payments?\/autopay\/webhook(?:\?|$)/.test(req.originalUrl)) {
                 req.rawBody = Buffer.from(buf);
             }
         },

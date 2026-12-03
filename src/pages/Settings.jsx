@@ -1858,7 +1858,7 @@ const period = Number(rawPeriod);
 
     if (!response.ok || !data.success) {
       throw new Error(
-        data.message || "Unable to create AutoPay subscription."
+        data.error || data.message || "Unable to create AutoPay subscription."
       );
     }
 
@@ -1951,6 +1951,8 @@ const period = Number(rawPeriod);
           if (typeof fetchBilling === "function") {
             await fetchBilling();
           }
+
+          await loadAutoPayStatus();
         } catch (err) {
           setError(
             err.message || "AutoPay verification failed."

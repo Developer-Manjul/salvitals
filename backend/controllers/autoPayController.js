@@ -10,6 +10,9 @@ const AutoPayWebhookEvent = require("../models/AutoPayWebhookEvent");
 const {
     getWorkspaceContext,
 } = require("../utils/workspace");
+const {
+    planExistingSubscription,
+} = require("../utils/autoPayExisting");
 
 
 
@@ -599,12 +602,15 @@ exports.createAutoPaySubscription = async (req, res) => {
                 console.error("AUTOPAY FETCH ERROR:", {
                     subscriptionId: existingSubscriptionId,
                     message: error.message,
+                    description: error?.error?.description,
                 });
 
                 return res.status(503).json({
                     success: false,
                     message:
-                        "Unable to verify the existing AutoPay subscription.",
+                        error?.error?.description ||
+                        "Unable to verify the existing AutoPay subscription with Razorpay.",
+                    subscriptionId: existingSubscriptionId,
                 });
             }
 
@@ -617,129 +623,123 @@ exports.createAutoPaySubscription = async (req, res) => {
                 status,
             });
 
+            // Only an unauthorized ("created") subscription needs its amount
+            // compared; every other status is decided by status alone.
+            let amountMatches = false;
+            let existingAmount = null;
+
             if (status === "created") {
-                let oldPlan;
-
                 try {
-                    const oldPlanId = existingRazorpaySubscription.plan_id;
+                    const oldPlan = await razorpay.plans.fetch(
+                        existingRazorpaySubscription.plan_id
+                    );
 
-                    if (!oldPlanId) {
-                        throw new Error("Existing subscription has no plan ID.");
-                    }
+                    const oldAmountPaise = Number(oldPlan.item?.amount);
 
-                    oldPlan = await razorpay.plans.fetch(oldPlanId);
-                } catch (error) {
-                    console.error("AUTOPAY OLD PLAN FETCH ERROR:", error.message);
-
-                    return res.status(409).json({
-                        success: false,
-                        message:
-                            "The existing AutoPay plan could not be verified. Do not authorize the pending subscription.",
-                    });
-                }
-
-                const oldAmountPaise = Number(oldPlan.item?.amount);
-                const oldCurrency = String(
-                    oldPlan.item?.currency || ""
-                ).toUpperCase();
-
-                const oldPeriod = String(
-                    oldPlan.period || ""
-                ).toLowerCase();
-
-                const oldInterval = Number(oldPlan.interval);
-
-                console.log("AUTOPAY EXISTING PLAN COMPARISON:", {
-                    subscriptionId: existingSubscriptionId,
-                    oldPlanId: oldPlan.id,
-                    oldAmountPaise,
-                    expectedAmountPaise,
-                    oldCurrency,
-                    oldPeriod,
-                    oldInterval,
-                    months,
-                });
-
-                if (
-                    oldAmountPaise === expectedAmountPaise &&
-                    oldCurrency === recurringCurrency &&
-                    oldPeriod === "monthly" &&
-                    oldInterval === months
-                ) {
-                    return res.status(200).json({
-                        success: true,
-                        subscriptionId: existingSubscriptionId,
-                        keyId: process.env.RAZORPAY_KEY_ID,
-                        planName: prices[normalizedPlan].name,
-                        periodMonths: months,
-                        resumeAuthorization: true,
-                        recurringAmount,
-                        currency: recurringCurrency,
-                        message:
-                            "The existing AutoPay subscription matches the verified amount.",
-                    });
-                }
-
-                // Do not resume or silently replace a mismatched mandate.
-                return res.status(409).json({
-                    success: false,
-                    message:
-                        "A pending AutoPay subscription has a different amount. Cancel it safely in Razorpay before creating a replacement.",
-                    subscriptionId: existingSubscriptionId,
-                    existingAmount: Number.isFinite(oldAmountPaise)
+                    existingAmount = Number.isFinite(oldAmountPaise)
                         ? oldAmountPaise / 100
-                        : null,
-                    expectedAmount: recurringAmount,
-                });
-            }
+                        : null;
 
-            if (
-                ["active", "authenticated", "pending", "halted", "paused"].includes(
-                    status
-                )
-            ) {
-                if (["active", "authenticated"].includes(status)) {
-                    subscription.autoRenew = true;
-                    subscription.autoRenewStatus =
-                        status === "active" ? "active" : "authenticated";
-                    subscription.razorpaySubscriptionId =
-                        existingSubscriptionId;
-                    subscription.razorpayPlanId =
-                        existingRazorpaySubscription.plan_id ||
-                        subscription.razorpayPlanId;
-                    await owner.save();
-
-                    return res.status(200).json({
-                        success: true,
-                        alreadyAuthorized: true,
-                        subscriptionId: existingSubscriptionId,
-                        keyId: process.env.RAZORPAY_KEY_ID,
-                        planName: prices[normalizedPlan].name,
-                        periodMonths: months,
-                        message: "AutoPay is already authorized.",
-                    });
+                    amountMatches =
+                        oldAmountPaise === expectedAmountPaise &&
+                        String(oldPlan.item?.currency || "").toUpperCase() ===
+                            recurringCurrency &&
+                        String(oldPlan.period || "").toLowerCase() ===
+                            "monthly" &&
+                        Number(oldPlan.interval) === months;
+                } catch (error) {
+                    // Could not compare; treat as a mismatch. A "created"
+                    // subscription has no mandate, so replacing is safe.
+                    console.error("AUTOPAY OLD PLAN FETCH ERROR:", error.message);
                 }
+            }
 
+            const decision = planExistingSubscription({
+                status,
+                amountMatches,
+            });
+
+            console.log("AUTOPAY EXISTING DECISION:", {
+                subscriptionId: existingSubscriptionId,
+                status,
+                existingAmount,
+                expectedAmount: recurringAmount,
+                decision,
+            });
+
+            if (decision.action === "block") {
                 return res.status(409).json({
                     success: false,
-                    message: `The existing AutoPay subscription is ${status}.`,
+                    message: decision.message,
                     subscriptionId: existingSubscriptionId,
+                    razorpayStatus: status,
                 });
             }
 
-            if (!["cancelled", "completed", "expired"].includes(status)) {
-                return res.status(409).json({
-                    success: false,
+            if (decision.action === "already") {
+                subscription.autoRenew = true;
+                subscription.autoRenewStatus =
+                    status === "active" ? "active" : "authenticated";
+                subscription.razorpaySubscriptionId = existingSubscriptionId;
+                subscription.razorpayPlanId =
+                    existingRazorpaySubscription.plan_id ||
+                    subscription.razorpayPlanId;
+                await owner.save();
+
+                return res.status(200).json({
+                    success: true,
+                    alreadyAuthorized: true,
+                    subscriptionId: existingSubscriptionId,
+                    keyId: process.env.RAZORPAY_KEY_ID,
+                    planName: prices[normalizedPlan].name,
+                    periodMonths: months,
+                    message: "AutoPay is already authorized.",
+                });
+            }
+
+            if (decision.action === "resume") {
+                return res.status(200).json({
+                    success: true,
+                    subscriptionId: existingSubscriptionId,
+                    keyId: process.env.RAZORPAY_KEY_ID,
+                    planName: prices[normalizedPlan].name,
+                    periodMonths: months,
+                    resumeAuthorization: true,
+                    recurringAmount,
+                    currency: recurringCurrency,
                     message:
-                        "The existing AutoPay status is not confirmed. Contact support before creating another subscription.",
+                        "The existing AutoPay subscription matches the verified amount.",
                 });
             }
 
-            // Clear only a terminal subscription confirmed by Razorpay.
+            // "supersede" or "clear": keep a record of the old id, but never
+            // cancel or delete anything at Razorpay.
+            const previousIds = Array.isArray(
+                subscription.previousRazorpaySubscriptionIds
+            )
+                ? [...subscription.previousRazorpaySubscriptionIds]
+                : [];
+
+            if (!previousIds.includes(existingSubscriptionId)) {
+                previousIds.push(existingSubscriptionId);
+            }
+
+            subscription.previousRazorpaySubscriptionIds = previousIds;
             subscription.autoRenew = false;
-            subscription.autoRenewStatus = status;
+            subscription.autoRenewStatus =
+                decision.action === "clear" ? status : "disabled";
             subscription.razorpaySubscriptionId = "";
             subscription.razorpayPlanId = "";
+        }
+
+        // Razorpay needs a future start. Omitting it would charge at once,
+        // on top of the payment just made, so refuse instead.
+        if (startAt * 1000 < Date.now() + 10 * 60 * 1000) {
+            return res.status(409).json({
+                success: false,
+                message:
+                    "The paid period ends too soon to schedule AutoPay. Please renew first, then enable AutoPay from Settings.",
+            });
         }
 
         const planKey = [
@@ -864,14 +864,17 @@ exports.createAutoPaySubscription = async (req, res) => {
             stack: error?.stack,
         });
 
+        const reason =
+            error?.error?.description ||
+            error?.description ||
+            error?.message ||
+            "Unknown Razorpay error";
+
         return res.status(500).json({
             success: false,
-            message: "Unable to create AutoPay subscription.",
-            error:
-                error?.error?.description ||
-                error?.description ||
-                error?.message ||
-                "Unknown Razorpay error",
+            message: `Unable to create AutoPay subscription: ${reason}`,
+            error: reason,
+            code: error?.error?.code || error?.code || undefined,
         });
     }
 };
@@ -1279,6 +1282,7 @@ exports.handleAutoPayWebhook = async (req, res) => {
             "subscription.halted",
             "subscription.cancelled",
             "subscription.paused",
+            "subscription.completed",
         ];
 
         if (lifecycleEvents.includes(event)) {
@@ -1304,6 +1308,9 @@ exports.handleAutoPayWebhook = async (req, res) => {
                         user.subscription.autoRenew = false;
                     } else if (event === "subscription.paused") {
                         user.subscription.autoRenewStatus = "halted";
+                        user.subscription.autoRenew = false;
+                    } else if (event === "subscription.completed") {
+                        user.subscription.autoRenewStatus = "cancelled";
                         user.subscription.autoRenew = false;
                     }
 
@@ -1487,28 +1494,41 @@ exports.verifyAutoPayAuthorization = async (req, res) => {
         }
 
         // 8. Fetch subscription directly from Razorpay
+        // Razorpay can take a moment to move the subscription out of
+        // "created" after the customer authorizes the mandate.
         let razorpaySubscription;
+        let razorpayStatus = "";
 
-        try {
-            razorpaySubscription =
-                await razorpay.subscriptions.fetch(
-                    razorpay_subscription_id
+        for (let attempt = 1; attempt <= 4; attempt += 1) {
+            try {
+                razorpaySubscription =
+                    await razorpay.subscriptions.fetch(
+                        razorpay_subscription_id
+                    );
+            } catch (error) {
+                console.error(
+                    "AUTOPAY RAZORPAY FETCH ERROR:",
+                    error?.message || error
                 );
-        } catch (error) {
-            console.error(
-                "AUTOPAY RAZORPAY FETCH ERROR:",
-                error?.message || error
-            );
 
-            return res.status(503).json({
-                success: false,
-                message: "Unable to confirm AutoPay with Razorpay.",
-            });
+                return res.status(503).json({
+                    success: false,
+                    message:
+                        error?.error?.description ||
+                        "Unable to confirm AutoPay with Razorpay.",
+                });
+            }
+
+            razorpayStatus = String(
+                razorpaySubscription?.status || ""
+            ).toLowerCase();
+
+            if (["authenticated", "active"].includes(razorpayStatus)) break;
+
+            if (attempt < 4) {
+                await new Promise((resolve) => setTimeout(resolve, 1500));
+            }
         }
-
-        const razorpayStatus = String(
-            razorpaySubscription?.status || ""
-        ).toLowerCase();
 
         console.log("AUTOPAY AUTHORIZATION VERIFICATION:", {
             userId: String(user._id),
