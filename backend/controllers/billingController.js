@@ -2,6 +2,7 @@ const User = require("../models/User");
 const Contact = require("../models/Contact");
 const Lead = require("../models/Lead");
 const Order = require("../models/Order");
+const { hasPaidSetupFee } = require("../utils/setupFee");
 const TeamMember = require("../models/TeamMember");
 const AIUsage = require("../models/AIUsage");
 const PharmacyInvoice = require("../models/PharmacyInvoice");
@@ -832,7 +833,7 @@ exports.getCurrentBilling = async (req, res) => {
 
                 amount: Number(subscription.amount || 0),
                 currency: subscription.currency || "INR",
-                setupFeePaid: Boolean(subscription.setupFeePaid),
+                setupFeePaid: await hasPaidSetupFee(ownerId, subscription),
 
                 orderId: subscription.orderId
                     ? String(subscription.orderId)

@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 const Order = require("../models/Order");
 const User = require("../models/User");
 const sendInvoiceEmail = require("../utils/sendInvoiceEmail");
+const { hasPaidSetupFee } = require("../utils/setupFee");
 const {
     getWorkspaceContext,
 } = require("../utils/workspace");
@@ -1519,7 +1520,10 @@ exports.createOrder = async (req, res) => {
             appliedVoucherCode = enteredVoucherCode;
         }
 
-        const setupFee = calculateSetupFee(user, curr);
+        // Renewals never pay the one-time setup fee again.
+        const setupFee = (await hasPaidSetupFee(user._id, user.subscription))
+            ? 0
+            : calculateSetupFee(user, curr);
 
         if (!Array.isArray(selectedAddons)) {
             return res.status(400).json({
