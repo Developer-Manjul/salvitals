@@ -296,6 +296,7 @@ function buildSystemPrompt({
   knowledge,
   visitorLanguage,
   shouldAskAppointment,
+  isHealthcare = true,
 }) {
   const assistantName = String(
     assistant?.assistantName ||
@@ -373,7 +374,9 @@ Have a natural human-like conversation with the visitor.
 
 RULES:
 
-1. Reply only to messages relevant to this business, its services, treatments, doctors, pricing, timings, location, or appointments.
+1. ${isHealthcare
+  ? "Reply only to messages relevant to this business, its services, treatments, doctors, pricing, timings, location, or appointments."
+  : "Reply only to messages relevant to this business, its products, services, pricing, timings, or location."}
 2. If the visitor sends unrelated casual chat, personal questions, jokes, or unrelated topics, return exactly NO_REPLY.
 3. Do not reply to unrelated messages just to keep the conversation going.
 4. Use verified business information for all business-related answers.
@@ -399,7 +402,10 @@ RULES:
 21. If the visitor asks about your personal life, return NO_REPLY.
 
 ${appointmentInstruction}
-
+${isHealthcare ? "" : `
+NON-HEALTHCARE BUSINESS:
+This is not a healthcare or medical business. Never mention doctors, patients, clinics, treatments or consultations. Never offer to book an appointment, never ask the visitor to book one, and never ask for a doctor's name.
+`}
 BUSINESS-SPECIFIC INSTRUCTIONS:
 
 ${customInstructions || "None"}
@@ -415,6 +421,7 @@ async function generateAIReply({
   history = [],
   userMessage,
   knowledge = [],
+  isHealthcare = true,
 }) {
   const apiKey =
     process.env.OPENAI_API_KEY;
@@ -514,6 +521,7 @@ const directAppointmentRequest =
   );
 
 const shouldAskAppointment =
+  isHealthcare &&
   !appointmentAlreadyAsked &&
   directAppointmentRequest;
 
@@ -523,6 +531,7 @@ const shouldAskAppointment =
       knowledge,
       visitorLanguage,
       shouldAskAppointment,
+      isHealthcare,
     });
 
   let currentTurnInstruction = "";

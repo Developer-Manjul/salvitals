@@ -1254,6 +1254,18 @@ exports.publicMessage =
         });
       }
 
+      // Appointment booking and doctor questions are only for healthcare
+      // workspaces; other businesses never see them.
+      const assistantOwner =
+        await User.findById(assistant.ownerId)
+          .select("speciality")
+          .lean();
+
+      const isHealthcare =
+        String(assistantOwner?.speciality || "")
+          .trim()
+          .toLowerCase() === "healthcare";
+
       const conversation =
         await getOrCreatePublicConversation(
           {
@@ -1774,6 +1786,7 @@ exports.publicMessage =
           );
 
         if (
+          isHealthcare &&
           conversation.initialUserMessageCount === 2 &&
           !conversation.appointmentOfferPending &&
           !conversation.appointmentOfferDeclined &&
@@ -1813,6 +1826,7 @@ exports.publicMessage =
       }
 
       if (
+        isHealthcare &&
         !isNo(messageText) &&
         isDirectAppointmentRequest(
           messageText
@@ -1982,6 +1996,7 @@ exports.publicMessage =
           userMessage:
             messageText,
           knowledge,
+          isHealthcare,
         });
 
       const replyText =
@@ -2006,6 +2021,7 @@ exports.publicMessage =
           replyText;
 
         if (
+          isHealthcare &&
           conversation.initialUserMessageCount === 2 &&
           !conversation.appointmentOfferPending &&
           !conversation.appointmentOfferDeclined &&
@@ -2022,14 +2038,20 @@ exports.publicMessage =
           conversation.messagesAfterAppointmentOffer =
             0;
           await conversation.save();
-        } else if (
+        } else if ((
           (
             conversation.appointmentOfferPending ||
             conversation.appointmentOfferDeclined
           ) &&
           !conversation.contactCollectionRequested &&
           conversation.messagesAfterAppointmentOffer >= 2
-        ) {
+        ) || (
+          // Non-healthcare: no appointment offer, so ask for contact
+          // details at about the same point in the conversation.
+          !isHealthcare &&
+          !conversation.contactCollectionRequested &&
+          Number(conversation.initialUserMessageCount || 0) >= 4
+        )) {
           finalReplyText +=
             "\n\n" +
             getContactCollectionMessage();
