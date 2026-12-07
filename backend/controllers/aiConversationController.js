@@ -18,6 +18,7 @@ const {
 
 const {
   generateAIReply,
+  detectLanguage,
 } = require("../services/aiService");
 
 const {
@@ -188,11 +189,45 @@ function isNo(text) {
   ]).has(value);
 }
 
-function getContactCollectionMessage() {
+// Language of the conversation for the fixed messages added after AI replies.
+// Hindi (any script) gets Roman Hindi, the way visitors normally type it.
+// Short replies such as "Ok" keep the language of earlier visitor messages.
+function getConversationLanguage(messageText, previousMessages = []) {
+  const current = detectLanguage(messageText);
+
+  if (current !== "english") return "hinglish";
+
+  const words = String(messageText || "").trim().split(/\s+/).filter(Boolean);
+
+  if (words.length > 2) return "english";
+
+  const lastVisitorMessage = [...previousMessages]
+    .reverse()
+    .find(
+      (message) =>
+        message?.sender === "visitor" &&
+        String(message?.message || "").trim().split(/\s+/).length > 1
+    );
+
+  return lastVisitorMessage &&
+    detectLanguage(lastVisitorMessage.message) !== "english"
+    ? "hinglish"
+    : "english";
+}
+
+function getContactCollectionMessage(language = "english") {
+  if (language === "hinglish") {
+    return "Kya aap apna naam aur mobile number share kar sakte hain? Hamari team aapse contact karke aur jaankari de degi.";
+  }
+
   return "By the way, may I have your name and mobile number? Our team can connect with you and provide more information.";
 }
 
-function getAppointmentOfferMessage() {
+function getAppointmentOfferMessage(language = "english") {
+  if (language === "hinglish") {
+    return "Kya aap chahenge ki main doctor ke saath aapki appointment book karne mein madad karun?";
+  }
+
   return "Would you like me to help you book an appointment with our doctor?";
 }
 
@@ -1794,7 +1829,9 @@ exports.publicMessage =
         ) {
           greetingText +=
             "\n\n" +
-            getAppointmentOfferMessage();
+            getAppointmentOfferMessage(
+              getConversationLanguage(messageText, previousMessages)
+            );
           conversation.appointmentOfferPending =
             true;
           conversation.appointmentOfferCount =
@@ -2030,7 +2067,9 @@ exports.publicMessage =
         ) {
           finalReplyText +=
             "\n\n" +
-            getAppointmentOfferMessage();
+            getAppointmentOfferMessage(
+              getConversationLanguage(messageText, previousMessages)
+            );
           conversation.appointmentOfferPending =
             true;
           conversation.appointmentOfferCount =
@@ -2054,7 +2093,9 @@ exports.publicMessage =
         )) {
           finalReplyText +=
             "\n\n" +
-            getContactCollectionMessage();
+            getContactCollectionMessage(
+              getConversationLanguage(messageText, previousMessages)
+            );
           conversation.contactCollectionRequested =
             true;
           conversation.contactOfferPending =

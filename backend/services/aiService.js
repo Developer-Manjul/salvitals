@@ -335,7 +335,7 @@ function buildSystemPrompt({
 
   if (visitorLanguage === "hindi") {
     languageInstruction =
-      "Reply in Hindi. If the visitor writes Hindi using English letters, use simple Roman Hindi.";
+      "Reply in simple Roman Hindi (Hindi written in English letters, the way people normally type it). Do not use Devanagari script.";
   }
 
   const appointmentInstruction =
