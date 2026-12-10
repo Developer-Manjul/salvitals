@@ -1114,6 +1114,10 @@
   width: calc(100% - 34px);
   height: 33px;
   margin: 7px 17px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: 1px solid var(--d-border);
   border-radius: 8px;
   color: var(--d-blue-dark);
@@ -6422,13 +6426,13 @@
 /* Lead */
 .lead-table th:nth-child(1),
 .lead-table td:nth-child(1) {
-  width: 21%;
+  width: 17%;
 }
 
 /* Phone */
 .lead-table th:nth-child(2),
 .lead-table td:nth-child(2) {
-  width: 18%;
+  width: 13%;
 }
 
 /* Source */
@@ -6440,20 +6444,26 @@
 /* Service */
 .lead-table th:nth-child(4),
 .lead-table td:nth-child(4) {
-  width: 11%;
+  width: 17%;
+}
+
+/* Long service names without spaces wrap inside the column */
+.lead-table td:nth-child(4) {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
 
 /* Owner */
 .lead-table th:nth-child(5),
 .lead-table td:nth-child(5) {
-  width: 13%;
+  width: 14%;
   white-space: nowrap;
 }
 
 /* Stage */
 .lead-table th:nth-child(6),
 .lead-table td:nth-child(6) {
-  width: 12%;
+  width: 13%;
 }
 
 /* Date */
@@ -6466,7 +6476,7 @@
 /* Action */
 .lead-table th:nth-child(8),
 .lead-table td:nth-child(8) {
-  width: 7%;
+  width: 6%;
 }
 
 
@@ -6476,6 +6486,8 @@
 
 .lead-table td:nth-child(5) {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lead-table td:nth-child(5) * {
