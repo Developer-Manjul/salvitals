@@ -97,12 +97,16 @@ function detectLanguage(text) {
     .filter(Boolean);
 
   const hindiWords = new Set([
-    "kya", "ka", "ki", "ke", "ko", "se", "me",
+    // "me" and "do" are left out because they are common English words.
+    "kya", "ka", "ki", "ke", "ko", "se",
     "mein", "mai", "mujhe", "mera", "meri", "mere",
     "aap", "apka", "apki", "apke", "batao", "bata",
     "chahiye", "hai", "hain", "ho", "kitna", "kitne",
     "kitni", "kab", "kaise", "kyu", "kyon", "aur",
-    "krna", "karna", "kar", "karo", "du", "do", "de",
+    "krna", "karna", "kar", "karo", "du", "de",
+    "btao", "kese", "krni", "karni", "sakta", "sakti",
+    "skta", "skti", "hota", "hoti", "raha", "rahi",
+    "rha", "rhi", "liye", "wala", "wali", "bhi", "toh",
     "iska", "iske", "iski", "uska", "uske", "uski",
     "baare", "bare", "kuch", "tum", "tumhara",
     "pasand", "ghumne", "zindagi", "yaar", "bhai",
@@ -326,7 +330,7 @@ function buildSystemPrompt({
     );
 
   let languageInstruction =
-    "Reply in English.";
+    "Reply only in English, even if earlier messages, business information or business-specific instructions use Hindi or Hinglish.";
 
   if (visitorLanguage === "hinglish") {
     languageInstruction =
@@ -497,10 +501,29 @@ async function generateAIReply({
       history
     );
 
-  const visitorLanguage =
+  let visitorLanguage =
     detectLanguage(
       cleanUserMessage
     );
+
+  // Short replies such as "ok" or "yes" keep the language of the
+  // visitor's earlier message.
+  if (
+    visitorLanguage === "english" &&
+    cleanUserMessage.split(/\s+/).length <= 2
+  ) {
+    const earlierMessage = [...conversationHistory]
+      .reverse()
+      .find(
+        (message) =>
+          message.role === "user" &&
+          message.content.split(/\s+/).length > 2
+      );
+
+    if (earlierMessage) {
+      visitorLanguage = detectLanguage(earlierMessage.content);
+    }
+  }
 
   const previousQuestionCount =
     countVisitorQuestions(
