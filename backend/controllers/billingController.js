@@ -901,6 +901,14 @@ exports.getCurrentBilling = async (req, res) => {
 
                 whatsapp_leads: {
                     ...whatsappLeadsAddon,
+                    // Free CRM credits are used first when sending alerts,
+                    // so they must be part of the usage shown to the client.
+                    freeQuota: Number(
+                        user.addons?.whatsapp_leads?.freeQuota ?? 200
+                    ),
+                    freeUsed: Number(
+                        user.addons?.whatsapp_leads?.freeUsed || 0
+                    ),
                     status: getAddonStatus(
                         whatsappLeadsAddon,
                         isPlanActive
