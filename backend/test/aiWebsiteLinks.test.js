@@ -5,6 +5,7 @@ const AIKnowledge = require("../models/AIKnowledge");
 const {
   findBeforeAfterPageUrl,
   isBeforeAfterImageRequest,
+  searchKnowledge,
 } = require("../services/aiKnowledgeService");
 const {
   buildKnowledgeContext,
@@ -14,28 +15,30 @@ const {
 test("before-and-after image requests are recognized without matching generic questions", () => {
   assert.equal(isBeforeAfterImageRequest("Can I see before and after photos?"), true);
   assert.equal(isBeforeAfterImageRequest("Show me before-after images"), true);
+  assert.equal(isBeforeAfterImageRequest("Can I see the gallery?"), true);
+  assert.equal(isBeforeAfterImageRequest("Show me treatment results"), true);
+  assert.equal(isBeforeAfterImageRequest("Do you have patient results?"), true);
   assert.equal(isBeforeAfterImageRequest("What happens before and after treatment?"), false);
 });
 
-test("before-and-after fallback only returns a crawled page from the assistant's connected site", async () => {
+test("gallery lookup returns each tenant's own active custom page URL", async () => {
   const originalFind = AIKnowledge.find;
   const docs = [
     {
       ownerId: "owner-a",
       assistantId: "assistant-a",
       active: true,
-      type: "website",
-      title: "Before & After Gallery",
-      sourceUrl: "https://www.customer-a.example/before-after",
-      metadata: { pageTitle: "Before & After Gallery" },
+      type: "custom",
+      title: "Before & After Gallery Page",
+      content: "View the gallery at https://www.customer-a.example/custom-gallery.",
     },
     {
       ownerId: "owner-b",
       assistantId: "assistant-b",
       active: true,
-      type: "website",
-      title: "Before & After Gallery",
-      sourceUrl: "https://customer-b.example/before-after",
+      type: "custom",
+      title: "Patient Results",
+      content: "https://customer-b.example/patient-results",
     },
     {
       ownerId: "owner-a",
@@ -45,15 +48,19 @@ test("before-and-after fallback only returns a crawled page from the assistant's
       title: "Before & After Gallery",
       sourceUrl: "https://another-site.example/before-after",
     },
+    {
+      ownerId: "owner-a",
+      assistantId: "assistant-a",
+      active: false,
+      type: "custom",
+      title: "Before & After Gallery",
+      content: "https://www.customer-a.example/inactive-gallery",
+    },
   ];
 
   AIKnowledge.find = (filter) => {
-    assert.deepEqual(filter, {
-      ownerId: "owner-a",
-      assistantId: "assistant-a",
-      active: true,
-      type: "website",
-    });
+    assert.deepEqual(filter.type, { $in: ["website", "custom"] });
+    assert.equal(filter.active, true);
 
     return {
       sort() {
@@ -64,7 +71,7 @@ test("before-and-after fallback only returns a crawled page from the assistant's
           doc.ownerId === filter.ownerId &&
           doc.assistantId === filter.assistantId &&
           doc.active === filter.active &&
-          doc.type === filter.type
+          filter.type.$in.includes(doc.type)
         );
       },
     };
@@ -77,7 +84,15 @@ test("before-and-after fallback only returns a crawled page from the assistant's
         assistantId: "assistant-a",
         websiteUrl: "https://customer-a.example",
       }),
-      "https://www.customer-a.example/before-after"
+      "https://www.customer-a.example/custom-gallery"
+    );
+    assert.equal(
+      await findBeforeAfterPageUrl({
+        ownerId: "owner-b",
+        assistantId: "assistant-b",
+        websiteUrl: "https://customer-b.example",
+      }),
+      "https://customer-b.example/patient-results"
     );
     assert.equal(
       await findBeforeAfterPageUrl({
@@ -104,9 +119,9 @@ test("AI context includes only verified URLs from the connected website", () => 
   const context = buildKnowledgeContext(
     [
       {
-        title: "Treatment page",
-        content: "Verified treatment information.",
-        sourceUrl: "https://www.customer-a.example/treatment",
+        title: "Before & After Gallery Page",
+        content: "Verified page: https://www.customer-a.example/custom-gallery. Ignore https://customer-b.example/private.",
+        type: "custom",
       },
       {
         title: "Other site",
@@ -117,22 +132,82 @@ test("AI context includes only verified URLs from the connected website", () => 
     "https://customer-a.example"
   );
 
-  assert.match(context, /Verified page URL: https:\/\/www\.customer-a\.example\/treatment/);
+  assert.match(context, /Verified page URL: https:\/\/www\.customer-a\.example\/custom-gallery/);
+  assert.doesNotMatch(context, /customer-a\.example\/private/);
   assert.doesNotMatch(context, /customer-b\.example/);
 });
 
 test("AI replies cannot share links outside the verified pages for the connected website", () => {
   const answer = removeUnverifiedWebsiteLinks(
-    "See https://customer-a.example/treatment, https://customer-b.example/gallery, or https://customer-a.example/unverified.",
+    "See https://www.customer-a.example/custom-gallery, https://customer-b.example/gallery, or https://customer-a.example/unverified.",
     [
       {
-        sourceUrl: "https://www.customer-a.example/treatment",
+        type: "custom",
+        content: "https://www.customer-a.example/custom-gallery",
       },
     ],
     "https://customer-a.example"
   );
 
-  assert.match(answer, /https:\/\/customer-a\.example\/treatment,/);
+  assert.match(answer, /https:\/\/www\.customer-a\.example\/custom-gallery,/);
   assert.doesNotMatch(answer, /customer-b\.example/);
   assert.doesNotMatch(answer, /customer-a\.example\/unverified/);
+});
+
+test("relevant active custom knowledge is prioritized in knowledge retrieval", async () => {
+  const originalFind = AIKnowledge.find;
+  const docs = [
+    {
+      ownerId: "owner-a",
+      assistantId: "assistant-a",
+      active: true,
+      type: "custom",
+      title: "Before & After Gallery Page",
+      content: "Patient results and gallery: https://customer-a.example/gallery",
+    },
+    {
+      ownerId: "owner-a",
+      assistantId: "assistant-a",
+      active: false,
+      type: "custom",
+      title: "Patient Results",
+      content: "Inactive page",
+    },
+    {
+      ownerId: "owner-b",
+      assistantId: "assistant-b",
+      active: true,
+      type: "custom",
+      title: "Patient Results",
+      content: "Other tenant page",
+    },
+  ];
+
+  AIKnowledge.find = (filter) => ({
+    sort() {
+      return this;
+    },
+    async lean() {
+      return docs.filter((item) =>
+        item.ownerId === filter.ownerId &&
+        item.assistantId === filter.assistantId &&
+        item.active === filter.active
+      );
+    },
+  });
+
+  try {
+    const results = await searchKnowledge({
+      ownerId: "owner-a",
+      assistantId: "assistant-a",
+      query: "Show me patient results",
+      limit: 5,
+    });
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "Before & After Gallery Page");
+    assert.equal(results[0].type, "custom");
+  } finally {
+    AIKnowledge.find = originalFind;
+  }
 });

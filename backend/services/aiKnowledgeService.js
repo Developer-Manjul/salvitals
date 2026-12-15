@@ -200,12 +200,61 @@ function isVerifiedWebsiteUrl(sourceUrl, websiteUrl) {
   );
 }
 
-function isBeforeAfterImageRequest(value) {
+function extractUrlsFromText(value) {
+  return [
+    ...String(value || "").matchAll(/https?:\/\/[^\s<>"'`]+/gi),
+  ]
+    .map(([url]) => url.replace(/[),.;!?]+$/g, ""))
+    .filter(Boolean);
+}
+
+function getVerifiedKnowledgeUrls(item, websiteUrl) {
+  return [
+    ...new Set([
+      item?.sourceUrl,
+      item?.metadata?.pageUrl,
+      ...extractUrlsFromText(item?.content),
+    ]
+      .map((value) => String(value || "").trim())
+      .filter((url) => isVerifiedWebsiteUrl(url, websiteUrl))),
+  ];
+}
+
+function isVisualResultsRequest(value) {
   const normalized = normalizeText(value);
+  const asksBeforeAfter =
+    /\bbefore\s+(?:and\s+)?after\b/i.test(normalized);
+  const asksGallery =
+    /\bgaller(?:y|ies)\b/i.test(normalized);
+  const asksTreatmentOrPatientResults =
+    /\b(?:treatment|patient|case)\s+results?\b/i.test(normalized);
+  const asksToSeeImagesOrResults =
+    /\b(image|images|photo|photos|picture|pictures|pic|pics|gallery|galleries|result|results|show|see|view|send|share)\b/i.test(normalized);
 
   return (
-    /\bbefore\s+(?:and\s+)?after\b/i.test(normalized) &&
-    /\b(image|images|photo|photos|picture|pictures|pic|pics|gallery|show|see|view|send|share)\b/i.test(normalized)
+    ((asksBeforeAfter || asksGallery) &&
+      asksToSeeImagesOrResults) ||
+    asksTreatmentOrPatientResults
+  );
+}
+
+function isBeforeAfterImageRequest(value) {
+  return isVisualResultsRequest(value);
+}
+
+function isVisualResultsKnowledge(item) {
+  const pageText = normalizeText([
+    item?.title,
+    item?.metadata?.pageTitle,
+    item?.sourceUrl,
+    item?.metadata?.pageUrl,
+    item?.content,
+  ].join(" "));
+
+  return (
+    /\bbefore\s+(?:and\s+)?after\b/i.test(pageText) ||
+    /\bgaller(?:y|ies)\b/i.test(pageText) ||
+    /\b(?:treatment|patient|case)\s+results?\b/i.test(pageText)
   );
 }
 
@@ -222,43 +271,38 @@ async function findBeforeAfterPageUrl({
     ownerId,
     assistantId,
     active: true,
-    type: "website",
+    type: { $in: ["website", "custom"] },
   })
     .sort({ updatedAt: -1 })
     .lean();
 
   const candidates = items
     .map((item) => {
-      const sourceUrl = String(item?.sourceUrl || "").trim();
-
-      if (!sourceUrl || !isVerifiedWebsiteUrl(sourceUrl, websiteUrl)) {
+      if (!isVisualResultsKnowledge(item)) {
         return null;
       }
 
-      let pathname = "";
-      try {
-        pathname = new URL(sourceUrl).pathname;
-      } catch (_) {
+      const urls = getVerifiedKnowledgeUrls(item, websiteUrl);
+
+      if (!urls.length) {
         return null;
       }
 
-      const titleAndPath = normalizeText([
-        item?.title,
-        item?.metadata?.pageTitle,
-        pathname,
-      ].join(" "));
+      return urls.map((sourceUrl) => {
+        const pathname = normalizeText(new URL(sourceUrl).pathname);
+        const title = normalizeText(item?.title);
+        const score =
+          (/\bbefore\b[\s\S]*\bafter\b/i.test(pathname) ? 4 : 0) +
+          (/\bbefore\b[\s\S]*\bafter\b/i.test(title) ? 3 : 0) +
+          (/\bgaller(?:y|ies)\b/i.test(pathname) ? 3 : 0) +
+          (/\bgaller(?:y|ies)\b/i.test(title) ? 2 : 0) +
+          (/\b(?:treatment|patient|case)\s+results?\b/i.test(`${title} ${pathname}`) ? 2 : 0);
 
-      if (!/\bbefore\b/i.test(titleAndPath) || !/\bafter\b/i.test(titleAndPath)) {
-        return null;
-      }
-
-      const score =
-        (/\bbefore\b[\s\S]*\bafter\b/i.test(normalizeText(pathname)) ? 2 : 0) +
-        (/\bbefore\b[\s\S]*\bafter\b/i.test(normalizeText(item?.title)) ? 1 : 0);
-
-      return { sourceUrl, score };
+        return { sourceUrl, score };
+      });
     })
     .filter(Boolean)
+    .flat()
     .sort((a, b) => b.score - a.score);
 
   return candidates[0]?.sourceUrl || "";
@@ -1563,6 +1607,8 @@ async function searchKnowledge({
     getIntent(
       intentQuery
     );
+  const visualResultsRequest =
+    isVisualResultsRequest(intentQuery);
 
   const scoredResults =
   items
@@ -1606,13 +1652,33 @@ async function searchKnowledge({
         score += 60;
       }
 
+      if (
+        visualResultsRequest &&
+        isVisualResultsKnowledge(item)
+      ) {
+        score += 120;
+      }
+
       return { item, score };
     })
     .filter(
       ({ score }) => score >= 15
     )
     .sort(
-      (a, b) => b.score - a.score
+      (a, b) => {
+        if (visualResultsRequest) {
+          const aIsVisualResults =
+            isVisualResultsKnowledge(a.item);
+          const bIsVisualResults =
+            isVisualResultsKnowledge(b.item);
+
+          if (aIsVisualResults !== bIsVisualResults) {
+            return aIsVisualResults ? -1 : 1;
+          }
+        }
+
+        return b.score - a.score;
+      }
     );
 
   const results =
@@ -1661,4 +1727,5 @@ module.exports = {
   isBeforeAfterImageRequest,
   findBeforeAfterPageUrl,
   isVerifiedWebsiteUrl,
+  getVerifiedKnowledgeUrls,
 };

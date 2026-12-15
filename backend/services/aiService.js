@@ -1,5 +1,7 @@
 const axios = require("axios");
-const { isVerifiedWebsiteUrl } = require("./aiKnowledgeService");
+const {
+  getVerifiedKnowledgeUrls,
+} = require("./aiKnowledgeService");
 
 const OPENAI_URL =
   "https://api.openai.com/v1/responses";
@@ -18,25 +20,24 @@ function buildKnowledgeContext(knowledge = [], websiteUrl = "") {
         .trim()
         .slice(0, 200);
 
-      const content = String(
-        item?.content || ""
-      )
+      const content = removeUnverifiedWebsiteLinks(
+        String(item?.content || "")
         .replace(/\s+/g, " ")
         .trim()
-        .slice(0, 2200);
-
-      const sourceUrl = isVerifiedWebsiteUrl(
-        item?.sourceUrl,
+        .slice(0, 2200),
+        [item],
         websiteUrl
-      )
-        ? String(item.sourceUrl).trim()
-        : "";
+      );
+      const verifiedUrls = getVerifiedKnowledgeUrls(
+        item,
+        websiteUrl
+      );
 
       return [
         `KNOWLEDGE ${index + 1}`,
         `Title: ${title}`,
         `Content: ${content}`,
-        ...(sourceUrl ? [`Verified page URL: ${sourceUrl}`] : []),
+        ...verifiedUrls.map((url) => `Verified page URL: ${url}`),
       ].join("\n");
     })
     .join("\n\n---\n\n");
@@ -64,10 +65,8 @@ function canonicalWebsiteUrl(value) {
 function removeUnverifiedWebsiteLinks(text, knowledge = [], websiteUrl = "") {
   const verifiedUrls = new Set(
     (Array.isArray(knowledge) ? knowledge : [])
-      .filter((item) =>
-        isVerifiedWebsiteUrl(item?.sourceUrl, websiteUrl)
-      )
-      .map((item) => canonicalWebsiteUrl(item.sourceUrl))
+      .flatMap((item) => getVerifiedKnowledgeUrls(item, websiteUrl))
+      .map((url) => canonicalWebsiteUrl(url))
       .filter(Boolean)
   );
 
