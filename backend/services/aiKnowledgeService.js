@@ -173,6 +173,97 @@ function buildKnowledgeSearchQuery(currentMessage, previousMessages = [], memory
     .slice(0, 2500);
 }
 
+function getWebsiteHost(value) {
+  try {
+    const url = new URL(String(value || ""));
+
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    ) {
+      return "";
+    }
+
+    return url.hostname.toLowerCase().replace(/^www\./, "");
+  } catch (_) {
+    return "";
+  }
+}
+
+function isVerifiedWebsiteUrl(sourceUrl, websiteUrl) {
+  const connectedHost = getWebsiteHost(websiteUrl);
+
+  return Boolean(
+    connectedHost &&
+    getWebsiteHost(sourceUrl) === connectedHost
+  );
+}
+
+function isBeforeAfterImageRequest(value) {
+  const normalized = normalizeText(value);
+
+  return (
+    /\bbefore\s+(?:and\s+)?after\b/i.test(normalized) &&
+    /\b(image|images|photo|photos|picture|pictures|pic|pics|gallery|show|see|view|send|share)\b/i.test(normalized)
+  );
+}
+
+async function findBeforeAfterPageUrl({
+  ownerId,
+  assistantId,
+  websiteUrl,
+}) {
+  if (!getWebsiteHost(websiteUrl)) {
+    return "";
+  }
+
+  const items = await AIKnowledge.find({
+    ownerId,
+    assistantId,
+    active: true,
+    type: "website",
+  })
+    .sort({ updatedAt: -1 })
+    .lean();
+
+  const candidates = items
+    .map((item) => {
+      const sourceUrl = String(item?.sourceUrl || "").trim();
+
+      if (!sourceUrl || !isVerifiedWebsiteUrl(sourceUrl, websiteUrl)) {
+        return null;
+      }
+
+      let pathname = "";
+      try {
+        pathname = new URL(sourceUrl).pathname;
+      } catch (_) {
+        return null;
+      }
+
+      const titleAndPath = normalizeText([
+        item?.title,
+        item?.metadata?.pageTitle,
+        pathname,
+      ].join(" "));
+
+      if (!/\bbefore\b/i.test(titleAndPath) || !/\bafter\b/i.test(titleAndPath)) {
+        return null;
+      }
+
+      const score =
+        (/\bbefore\b[\s\S]*\bafter\b/i.test(normalizeText(pathname)) ? 2 : 0) +
+        (/\bbefore\b[\s\S]*\bafter\b/i.test(normalizeText(item?.title)) ? 1 : 0);
+
+      return { sourceUrl, score };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+
+  return candidates[0]?.sourceUrl || "";
+}
+
 const CONCEPTS = {
   price: [
     "price",
@@ -1567,4 +1658,7 @@ async function searchKnowledge({
 module.exports = {
   searchKnowledge,
   buildKnowledgeSearchQuery,
+  isBeforeAfterImageRequest,
+  findBeforeAfterPageUrl,
+  isVerifiedWebsiteUrl,
 };

@@ -14,6 +14,8 @@ const {
 const {
   searchKnowledge,
   buildKnowledgeSearchQuery,
+  isBeforeAfterImageRequest,
+  findBeforeAfterPageUrl,
 } = require("../services/aiKnowledgeService");
 
 const {
@@ -2025,22 +2027,44 @@ exports.publicMessage =
         knowledge = [];
       }
 
-      const aiResult =
-        await generateAIReply({
-          assistant,
-          history:
-            previousMessages,
-          userMessage:
-            messageText,
-          knowledge,
-          isHealthcare,
-        });
+      let replyText = "";
 
-      const replyText =
-        String(
-          aiResult?.text || ""
-        ).trim() ||
-        "I can help answer that. Could you share a little more detail so I can assist you accurately?";
+      if (isBeforeAfterImageRequest(messageText)) {
+        const pageUrl = await findBeforeAfterPageUrl({
+          ownerId: assistant.ownerId,
+          assistantId: assistant._id,
+          websiteUrl: assistant.websiteUrl,
+        });
+        const isHinglish =
+          detectLanguage(messageText) !== "english";
+
+        if (pageUrl) {
+          replyText = isHinglish
+            ? `Maaf kijiye, matching before-and-after image nahi mili. Aap hamari verified Before & After page yahan dekh sakte hain: ${pageUrl}`
+            : `Sorry, I couldn't find a matching before-and-after image. You can view the verified Before & After page here: ${pageUrl}`;
+        } else {
+          replyText = isHinglish
+            ? "Maaf kijiye, hamari connected website par mujhe matching before-and-after image ya isse related page nahi mila."
+            : "Sorry, I couldn't find a matching before-and-after image or a relevant page on our connected website.";
+        }
+      } else {
+        const aiResult =
+          await generateAIReply({
+            assistant,
+            history:
+              previousMessages,
+            userMessage:
+              messageText,
+            knowledge,
+            isHealthcare,
+          });
+
+        replyText =
+          String(
+            aiResult?.text || ""
+          ).trim() ||
+          "I can help answer that. Could you share a little more detail so I can assist you accurately?";
+      }
       
      if (!replyText) {
   return res.json({

@@ -1,9 +1,10 @@
 const axios = require("axios");
+const { isVerifiedWebsiteUrl } = require("./aiKnowledgeService");
 
 const OPENAI_URL =
   "https://api.openai.com/v1/responses";
 
-function buildKnowledgeContext(knowledge = []) {
+function buildKnowledgeContext(knowledge = [], websiteUrl = "") {
   if (!Array.isArray(knowledge) || !knowledge.length) {
     return "NO VERIFIED BUSINESS INFORMATION WAS FOUND.";
   }
@@ -24,13 +25,64 @@ function buildKnowledgeContext(knowledge = []) {
         .trim()
         .slice(0, 2200);
 
+      const sourceUrl = isVerifiedWebsiteUrl(
+        item?.sourceUrl,
+        websiteUrl
+      )
+        ? String(item.sourceUrl).trim()
+        : "";
+
       return [
         `KNOWLEDGE ${index + 1}`,
         `Title: ${title}`,
         `Content: ${content}`,
+        ...(sourceUrl ? [`Verified page URL: ${sourceUrl}`] : []),
       ].join("\n");
     })
     .join("\n\n---\n\n");
+}
+
+function canonicalWebsiteUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    ) {
+      return "";
+    }
+
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+    return url.toString();
+  } catch (_) {
+    return "";
+  }
+}
+
+function removeUnverifiedWebsiteLinks(text, knowledge = [], websiteUrl = "") {
+  const verifiedUrls = new Set(
+    (Array.isArray(knowledge) ? knowledge : [])
+      .filter((item) =>
+        isVerifiedWebsiteUrl(item?.sourceUrl, websiteUrl)
+      )
+      .map((item) => canonicalWebsiteUrl(item.sourceUrl))
+      .filter(Boolean)
+  );
+
+  return String(text || "").replace(
+    /https?:\/\/[^\s<>"']+/gi,
+    (candidate) => {
+      const match = candidate.match(/^(.*?)([.,!?;:)\]}]*)$/);
+      const url = match?.[1] || candidate;
+      const punctuation = match?.[2] || "";
+
+      return verifiedUrls.has(canonicalWebsiteUrl(url))
+        ? candidate
+        : punctuation;
+    }
+  );
 }
 
 function extractOutputText(data) {
@@ -326,7 +378,8 @@ function buildSystemPrompt({
 
   const knowledgeContext =
     buildKnowledgeContext(
-      knowledge
+      knowledge,
+      assistant?.websiteUrl
     );
 
   let languageInstruction =
@@ -404,6 +457,7 @@ RULES:
 19. For English, reply in English.
 20. Do not offer appointments merely because the visitor sends unrelated messages.
 21. If the visitor asks about your personal life, return NO_REPLY.
+22. When a relevant verified page URL is provided, share that exact URL if it helps answer the visitor's request. Never invent a URL or share a link to a different website.
 
 ${appointmentInstruction}
 ${isHealthcare ? "" : `
@@ -689,6 +743,12 @@ ${currentTurnInstruction}
       }
     }
 
+    answer = removeUnverifiedWebsiteLinks(
+      answer,
+      knowledge,
+      assistant?.websiteUrl
+    );
+
     console.log(
       "AI RESPONSE GENERATED:",
       answer
@@ -806,4 +866,6 @@ module.exports = {
   generateAILeadSummary,
   detectLanguage,
   isAppointmentRequest,
+  buildKnowledgeContext,
+  removeUnverifiedWebsiteLinks,
 };
