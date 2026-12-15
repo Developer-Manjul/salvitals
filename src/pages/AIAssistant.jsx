@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { buildApiUrl, getApiBaseUrl } from "../config/api";
 import "../styles/ai-assistant.scss";
 
@@ -41,6 +41,94 @@ async function apiRequest(path, options = {}) {
   }
 
   return data;
+}
+
+function getChatMessageParts(message) {
+  const text = String(message || "");
+  const parts = [];
+  const linkPattern = /https?:\/\/[^\s<>"'`]+/gi;
+  const context = text.toLowerCase();
+  const linkLabel =
+    /before[\s&/-]*(?:and[\s&/-]*)?after|\bgallery\b/i.test(context)
+      ? "View Before & After Gallery"
+      : /\bpatient\s+results?\b/i.test(context)
+        ? "View Patient Results"
+        : /\btreatment\s+results?\b/i.test(context)
+          ? "View Treatment Results"
+          : "Open website page";
+  let cursor = 0;
+  let match;
+
+  while ((match = linkPattern.exec(text))) {
+    const matchedUrl = match[0];
+    const trailingPunctuation =
+      matchedUrl.match(/[),.!?;:]+$/)?.[0] || "";
+    const url = trailingPunctuation
+      ? matchedUrl.slice(0, -trailingPunctuation.length)
+      : matchedUrl;
+
+    let isHttpUrl = false;
+    try {
+      const parsed = new URL(url);
+      isHttpUrl =
+        parsed.protocol === "http:" ||
+        parsed.protocol === "https:";
+    } catch (_) {}
+
+    if (!isHttpUrl) {
+      continue;
+    }
+
+    if (match.index > cursor) {
+      parts.push({
+        type: "text",
+        value: text.slice(cursor, match.index),
+      });
+    }
+
+    parts.push({
+      type: "link",
+      value: url,
+      label: linkLabel,
+    });
+
+    if (trailingPunctuation) {
+      parts.push({
+        type: "text",
+        value: trailingPunctuation,
+      });
+    }
+
+    cursor = match.index + matchedUrl.length;
+  }
+
+  if (cursor < text.length) {
+    parts.push({
+      type: "text",
+      value: text.slice(cursor),
+    });
+  }
+
+  return parts.length
+    ? parts
+    : [{ type: "text", value: text }];
+}
+
+function renderChatMessage(message) {
+  return getChatMessageParts(message).map((part, index) =>
+    part.type === "link" ? (
+      <a
+        key={index}
+        href={part.value}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {part.label}
+      </a>
+    ) : (
+      <Fragment key={index}>{part.value}</Fragment>
+    )
+  );
 }
 
 function formatDate(value) {
@@ -2241,7 +2329,9 @@ export default function AIAssistant({ initialConversationId = "", initialTab = "
                         </span>
 
                         <p style={{margin:0,whiteSpace:"pre-wrap",overflowWrap:"anywhere",wordBreak:"break-word"}}>
-                          {message.message}
+                          {message.sender === "visitor"
+                            ? message.message
+                            : renderChatMessage(message.message)}
                         </p>
 
                         <small>

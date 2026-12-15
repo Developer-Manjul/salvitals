@@ -47,6 +47,102 @@ function getDefaultWelcomeMessage(assistant) {
   return `Hi 👋 I'm ${assistantName}. How can I help you today?`;
 }
 
+function getChatMessageParts(message) {
+  const text = String(message || "");
+  const parts = [];
+  const linkPattern = /https?:\/\/[^\s<>"'`]+/gi;
+  const context = text.toLowerCase();
+  const linkLabel =
+    /before[\s&/-]*(?:and[\s&/-]*)?after|\bgallery\b/i.test(context)
+      ? "View Before & After Gallery"
+      : /\bpatient\s+results?\b/i.test(context)
+        ? "View Patient Results"
+        : /\btreatment\s+results?\b/i.test(context)
+          ? "View Treatment Results"
+          : "Open website page";
+  let cursor = 0;
+  let match;
+
+  while ((match = linkPattern.exec(text))) {
+    const matchedUrl = match[0];
+    const trailingPunctuation =
+      matchedUrl.match(/[),.!?;:]+$/)?.[0] || "";
+    const url = trailingPunctuation
+      ? matchedUrl.slice(0, -trailingPunctuation.length)
+      : matchedUrl;
+
+    let isHttpUrl = false;
+    try {
+      const parsed = new URL(url);
+      isHttpUrl =
+        parsed.protocol === "http:" ||
+        parsed.protocol === "https:";
+    } catch (_) {}
+
+    if (!isHttpUrl) {
+      continue;
+    }
+
+    if (match.index > cursor) {
+      parts.push({
+        type: "text",
+        value: text.slice(cursor, match.index),
+      });
+    }
+
+    parts.push({
+      type: "link",
+      value: url,
+      label: linkLabel,
+    });
+
+    if (trailingPunctuation) {
+      parts.push({
+        type: "text",
+        value: trailingPunctuation,
+      });
+    }
+
+    cursor = match.index + matchedUrl.length;
+  }
+
+  if (cursor < text.length) {
+    parts.push({
+      type: "text",
+      value: text.slice(cursor),
+    });
+  }
+
+  if (!parts.length) {
+    return [{
+      type: "text",
+      value: text,
+    }];
+  }
+
+  return parts;
+}
+
+function renderChatMessage(element, message) {
+  element.textContent = "";
+
+  getChatMessageParts(message).forEach(function (part) {
+    if (part.type !== "link") {
+      element.appendChild(
+        document.createTextNode(part.value)
+      );
+      return;
+    }
+
+    const link = document.createElement("a");
+    link.setAttribute("href", part.value);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    link.textContent = part.label;
+    element.appendChild(link);
+  });
+}
+
 exports.getConfig = async (req, res) => {
   try {
     const assistant =
@@ -754,6 +850,14 @@ const apiOrigin = "https://salevitals.com";
     0 1px 4px rgba(16, 24, 40, 0.03);
 }
 
+.bubble a {
+  color: var(--ai-color);
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .user .bubble {
   background: var(--ai-color);
   color: var(--ai-text);
@@ -1241,6 +1345,9 @@ const apiOrigin = "https://salevitals.com";
   const script = `
 (function () {
   "use strict";
+
+  var getChatMessageParts = ${getChatMessageParts.toString()};
+  var renderChatMessage = ${renderChatMessage.toString()};
 
   var scriptEl = document.currentScript;
 
@@ -2053,10 +2160,10 @@ const apiOrigin = "https://salevitals.com";
           bubble.className =
             "bubble";
 
-          bubble.textContent =
-            String(
-              message.message || ""
-            );
+          renderChatMessage(
+            bubble,
+            message.message || ""
+          );
 
           wrapper.appendChild(
             logoWrap
@@ -2703,3 +2810,6 @@ close.onclick = function () {
 
   return res.send(script);
 };
+
+exports.getChatMessageParts = getChatMessageParts;
+exports.renderChatMessage = renderChatMessage;

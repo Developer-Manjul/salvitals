@@ -1058,6 +1058,14 @@
     border-color: #d5e9e7;
 }
 
+.ai-inbox-message p a {
+    color: #00656a;
+    font-weight: 600;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
 .ai-inbox-message small {
     font-size: 8px;
     color: #a0a7b3;
