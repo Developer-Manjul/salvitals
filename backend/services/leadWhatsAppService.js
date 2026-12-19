@@ -90,6 +90,47 @@ function normalizeLeadSource(value) {
 }
 
 
+function getWebsitePageLabel(lead) {
+    const raw = String(lead.pageUrl || "").trim();
+
+    if (raw) {
+        try {
+            const url = new URL(raw);
+            const path = `${url.pathname}`.replace(/\/+$/, "") || "/";
+            return path;
+        } catch (error) {
+            return raw;
+        }
+    }
+
+    return String(lead.landingPage || "").trim();
+}
+
+// Adds campaign name (Meta) or page (Website) to the source shown in the
+// WhatsApp notification. Kept in the same template variable, so no new
+// template approval is required. WhatsApp params cannot contain newlines.
+function buildSourceLabel(lead, normalizedSource) {
+    let detail = "";
+
+    if (normalizedSource === "Meta") {
+        detail = String(lead.utmCampaign || "").trim();
+    } else if (normalizedSource === "Website") {
+        detail = getWebsitePageLabel(lead);
+    }
+
+    detail = detail.replace(/\s+/g, " ").trim();
+
+    if (!detail) {
+        return normalizedSource;
+    }
+
+    const label = `${normalizedSource} - ${detail}`;
+
+    return label.length > 100
+        ? `${label.slice(0, 97)}...`
+        : label;
+}
+
 async function reserveWhatsAppQuota(userId) {
     const now = new Date();
 
@@ -392,7 +433,10 @@ async function sendLeadWhatsAppNotification(lead) {
                                 },
                                 {
                                     type: "text",
-                                    text: normalizedSource.slice(0, 100),
+                                    text: buildSourceLabel(
+                                        lead,
+                                        normalizedSource
+                                    ),
                                 },
                                 {
                                     type: "text",

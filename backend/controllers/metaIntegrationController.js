@@ -1899,19 +1899,8 @@ exports.receiveWebhook = async (req, res) => {
                         created,
                     });
 
-                    try {
-                        await processNewLead(lead, {
-                            sendCustomerWelcome: created,
-                        });
-                    } catch (error) {
-                        console.error("META LEAD PROCESSING FAILED:", {
-                            pageId,
-                            leadId,
-                            crmLeadId: String(lead._id),
-                            error: metaGraphErrorDetails(error),
-                        });
-                    }
-
+                    // Enrich campaign details BEFORE processing so the
+                    // WhatsApp notification can include the campaign name.
                     if (campaignId || adId) {
                         try {
                             const campaignResult = await getMetaCampaignName(
@@ -1947,6 +1936,14 @@ exports.receiveWebhook = async (req, res) => {
                                 lead.service = campaignResult.serviceName;
                                 campaignEnrichmentChanged = true;
                             }
+                            if (
+                                campaignResult.campaignName &&
+                                !String(lead.utmCampaign || "").trim()
+                            ) {
+                                lead.utmCampaign =
+                                    campaignResult.campaignName;
+                                campaignEnrichmentChanged = true;
+                            }
                             if (campaignEnrichmentChanged) {
                                 await lead.save();
                             }
@@ -1960,6 +1957,19 @@ exports.receiveWebhook = async (req, res) => {
                                 }
                             );
                         }
+                    }
+
+                    try {
+                        await processNewLead(lead, {
+                            sendCustomerWelcome: created,
+                        });
+                    } catch (error) {
+                        console.error("META LEAD PROCESSING FAILED:", {
+                            pageId,
+                            leadId,
+                            crmLeadId: String(lead._id),
+                            error: metaGraphErrorDetails(error),
+                        });
                     }
                 } catch (error) {
                     console.error("META LEAD EVENT FAILED:", {
