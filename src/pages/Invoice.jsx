@@ -612,6 +612,34 @@ export default function Invoice() {
     });
   }, [periodInvoices, search, serviceFilter, statusFilter]);
 
+  const INVOICES_PER_PAGE = 15;
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / INVOICES_PER_PAGE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, serviceFilter, statusFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, totalPages));
+  }, [totalPages]);
+
+  const paginatedInvoices = useMemo(() => {
+    const start = (currentPage - 1) * INVOICES_PER_PAGE;
+    return filteredInvoices.slice(start, start + INVOICES_PER_PAGE);
+  }, [filteredInvoices, currentPage]);
+
+  const paginationStart = filteredInvoices.length === 0 ? 0 : (currentPage - 1) * INVOICES_PER_PAGE + 1;
+  const paginationEnd = Math.min(currentPage * INVOICES_PER_PAGE, filteredInvoices.length);
+
+  const pageNumbers = useMemo(() => {
+    const pages = [];
+    const start = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
+    const end = Math.min(totalPages, start + 4);
+    for (let page = start; page <= end; page += 1) pages.push(page);
+    return pages;
+  }, [currentPage, totalPages]);
+
   const invoiceStats = useMemo(() => {
     const getInvoiceAmount = (item) => Math.max(0, Number(item.total ?? item.grandTotal ?? item.amount ?? 0) || 0);
     const now = new Date();
@@ -2480,7 +2508,7 @@ export default function Invoice() {
 
               ) : (
 
-                filteredInvoices.map((item) => (
+                paginatedInvoices.map((item) => (
 
                   <tr key={item._id || item.id}>
 
@@ -2740,6 +2768,33 @@ export default function Invoice() {
             </tbody>
 
           </table>
+
+          {filteredInvoices.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "14px 16px", borderTop: "1px solid #e7edf5", background: "#fff", flexWrap: "wrap" }}>
+              <span style={{ color: "#64748b", fontSize: 13, fontWeight: 500 }}>
+                Showing {paginationStart}-{paginationEnd} of {filteredInvoices.length} invoices
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {[
+                  ["«", () => setCurrentPage(1), currentPage === 1],
+                  ["‹", () => setCurrentPage((page) => Math.max(1, page - 1)), currentPage === 1],
+                ].map(([label, onClick, disabled]) => (
+                  <button key={label} type="button" onClick={onClick} disabled={disabled} style={{ minWidth: 34, height: 34, border: "1px solid #dbe4ef", borderRadius: 8, background: disabled ? "#f8fafc" : "#fff", color: disabled ? "#a0aec0" : "#334155", cursor: disabled ? "not-allowed" : "pointer", fontWeight: 600 }}>{label}</button>
+                ))}
+                {pageNumbers.map((page) => (
+                  <button key={page} type="button" onClick={() => setCurrentPage(page)} style={{ minWidth: 34, height: 34, padding: "0 9px", border: page === currentPage ? "1px solid #2563eb" : "1px solid #dbe4ef", borderRadius: 8, background: page === currentPage ? "#2563eb" : "#fff", color: page === currentPage ? "#fff" : "#334155", cursor: "pointer", fontWeight: 700 }}>
+                    {page}
+                  </button>
+                ))}
+                {[
+                  ["›", () => setCurrentPage((page) => Math.min(totalPages, page + 1)), currentPage === totalPages],
+                  ["»", () => setCurrentPage(totalPages), currentPage === totalPages],
+                ].map(([label, onClick, disabled]) => (
+                  <button key={label} type="button" onClick={onClick} disabled={disabled} style={{ minWidth: 34, height: 34, border: "1px solid #dbe4ef", borderRadius: 8, background: disabled ? "#f8fafc" : "#fff", color: disabled ? "#a0aec0" : "#334155", cursor: disabled ? "not-allowed" : "pointer", fontWeight: 600 }}>{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
 
         </div>
 
