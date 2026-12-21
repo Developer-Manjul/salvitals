@@ -286,6 +286,13 @@ function calculateSetupFee(
         : 180;
 }
 
+// Percentage off the whole order (plan + setup fee + add-ons), before tax.
+// Valid for both new purchases and renewals, once per account.
+const TOTAL_DISCOUNT_VOUCHERS = {
+    "SV-SAVE40": 40,
+    "SV-SAVE50": 50,
+};
+
 function calculateTax(
     subtotal,
     currency
@@ -1404,6 +1411,7 @@ exports.createOrder = async (req, res) => {
                 "SV-FIRST01",
                 "SV-RENEW500",
                 "SV-NEW90",
+                ...Object.keys(TOTAL_DISCOUNT_VOUCHERS),
             ];
 
             if (!allowedVoucherCodes.includes(enteredVoucherCode)) {
@@ -1487,6 +1495,8 @@ exports.createOrder = async (req, res) => {
             }
 
             // DISCOUNT CALCULATION
+            // Total-discount vouchers are calculated below, once the
+            // setup fee and add-ons are known.
             if (enteredVoucherCode === "SV-NEW90") {
                 // 90% discount on subscription plan amount only.
                 // Setup fee, add-ons and tax are excluded.
@@ -1502,7 +1512,7 @@ exports.createOrder = async (req, res) => {
                         ) * 0.90 * 100
                     ) / 100
                 );
-            } else {
+            } else if (!TOTAL_DISCOUNT_VOUCHERS[enteredVoucherCode]) {
                 // Existing fixed ₹500 voucher logic
                 voucherDiscount = Math.min(
                     500,
@@ -1521,7 +1531,7 @@ exports.createOrder = async (req, res) => {
         }
 
         // Renewals never pay the one-time setup fee again.
-        const setupFee = (await hasPaidSetupFee(user._id, user.subscription))
+        let setupFee = (await hasPaidSetupFee(user._id, user.subscription))
             ? 0
             : calculateSetupFee(user, curr);
 
@@ -1591,6 +1601,31 @@ exports.createOrder = async (req, res) => {
             });
         }
 
+        let planVoucherDiscount = voucherDiscount;
+        const totalDiscountPercent =
+            TOTAL_DISCOUNT_VOUCHERS[appliedVoucherCode] || 0;
+
+        if (totalDiscountPercent) {
+            // Reduce each line so the order and invoice still add up.
+            const discountOn = (amount) =>
+                Math.round(amount * totalDiscountPercent) / 100;
+
+            planVoucherDiscount = discountOn(calculation.discountedAmount);
+            voucherDiscount = planVoucherDiscount;
+
+            const setupDiscount = discountOn(setupFee);
+            setupFee -= setupDiscount;
+            voucherDiscount += setupDiscount;
+
+            for (const addon of calculatedAddons) {
+                const addonDiscount = discountOn(addon.amount);
+                addon.amount -= addonDiscount;
+                voucherDiscount += addonDiscount;
+            }
+
+            voucherDiscount = Math.round(voucherDiscount * 100) / 100;
+        }
+
         const addonsAmount = calculatedAddons.reduce(
             (sum, addon) => sum + addon.amount,
             0
@@ -1598,7 +1633,7 @@ exports.createOrder = async (req, res) => {
 
         const planAmountAfterVoucher = Math.max(
             0,
-            calculation.discountedAmount - voucherDiscount
+            calculation.discountedAmount - planVoucherDiscount
         );
 
         const subtotal =
@@ -1764,7 +1799,8 @@ exports.verifyPayment = async (req, res) => {
             if (
                 !["SV-FIRST01", "SV-RENEW500", "SV-NEW90"].includes(
                     normalizedCode
-                )
+                ) &&
+                !TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
             ) {
                 console.error(
                     "UNEXPECTED VOUCHER CODE:",
@@ -1774,10 +1810,11 @@ exports.verifyPayment = async (req, res) => {
                 return false;
             }
 
-            // Renewal voucher is tracked by paid orders.
+            // These vouchers are tracked by paid orders.
             if (
                 normalizedCode === "SV-RENEW500" ||
-                normalizedCode === "SV-NEW90"
+                normalizedCode === "SV-NEW90" ||
+                TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
             ) {
                 return true;
             }

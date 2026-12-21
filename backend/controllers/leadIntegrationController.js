@@ -1,9 +1,14 @@
-const crypto = require("crypto");
+ const crypto = require("crypto");
 
 const LeadApiKey = require("../models/LeadApiKey");
 const Lead = require("../models/Lead");
 const { processNewLead } = require("../services/leadProcessingService");
 const { isExplicitWhatsAppOptIn } = require("../utils/whatsappConsent");
+const {
+  getSpamReason,
+  hasInvalidPhone,
+  cleanService,
+} = require("../utils/websiteSpamFilter");
 
 const {
   getWorkspaceContext,
@@ -285,6 +290,21 @@ exports.createWebsiteLead = async (req, res) => {
       whatsapp_consent,
     } = req.body;
 
+    const spamReason = getSpamReason(req.body);
+
+    if (spamReason) {
+      console.warn("WEBSITE LEAD BLOCKED AS SPAM:", {
+        reason: spamReason,
+        userId: String(integration.userId),
+        ip: getClientIp(req),
+      });
+
+       return res.status(200).json({
+        success: true,
+        message: "Lead received successfully",
+      });
+    }
+
     if (!String(name || "").trim()) {
       return res.status(400).json({
         success: false,
@@ -296,6 +316,13 @@ exports.createWebsiteLead = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Phone number is required",
+      });
+    }
+
+    if (hasInvalidPhone(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid phone number is required",
       });
     }
 
@@ -337,7 +364,7 @@ exports.createWebsiteLead = async (req, res) => {
       whatsappOptInAt: hasWhatsAppOptIn ? new Date() : null,
       whatsappOptInSource: hasWhatsAppOptIn ? "Website Form" : "",
       source: leadSource,
-      service: String(service || "").trim(),
+      service: cleanService(service),
       owner: "",
       stage: "New",
       preferredDoctor: "",
