@@ -148,8 +148,7 @@ function getAvailablePlans(currentPlanId) {
 
             available:
                 plan.id === "enterprise" ||
-                currentIndex < 0 ||
-                planIndex > currentIndex,
+                plan.id !== currentPlanId,
         };
     });
 }
@@ -1041,14 +1040,8 @@ exports.getPlans =
                             plan.id ===
                                 "enterprise" ||
 
-                            !normalizedCurrentPlan ||
-
-                            getPlanOrder(
-                                plan.id
-                            ) >
-                            getPlanOrder(
-                                normalizedCurrentPlan
-                            ),
+                            plan.id !==
+                                normalizedCurrentPlan,
                     })
                 );
 

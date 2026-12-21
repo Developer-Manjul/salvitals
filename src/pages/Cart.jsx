@@ -1461,7 +1461,7 @@ const handleSubscriptionPayment = async () => {
 
             <h1>
               {isUpgrade
-                ? "Upgrade your plan"
+                ? "Change your plan"
                 : "Your plan"}
             </h1>
           </div>
@@ -2278,7 +2278,7 @@ const handleSubscriptionPayment = async () => {
                   : isCustomPlan
                     ? "Contact sales"
                     : isUpgrade
-                      ? "Upgrade plan"
+                      ? "Change plan"
                       : "Continue to payment"}
 
                 <span>→</span>

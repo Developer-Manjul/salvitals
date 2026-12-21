@@ -2301,12 +2301,8 @@ const billingHistory = billing?.billingHistory || [];
 
   const currentIndex = PLAN_ORDER.indexOf(currentPlanId);
   
+  // Every plan is shown so the user can switch in either direction.
   const visiblePlans = PLAN_ORDER
-    .filter((planId) => {
-      const planIndex = PLAN_ORDER.indexOf(planId);
-      if (currentIndex === -1) return true;
-      return planIndex >= currentIndex;
-    })
     .map((planId) => PLANS[planId])
     .filter(Boolean);
 
@@ -2721,7 +2717,11 @@ const billingHistory = billing?.billingHistory || [];
                   className="plan-billing-card-button"
                   onClick={() => startPlan(plan)}
                 >
-                  {current ? "Renew Now" : "Upgrade"}
+                  {current
+                    ? "Renew Now"
+                    : PLAN_ORDER.indexOf(plan.id) < currentIndex
+                      ? "Switch plan"
+                      : "Upgrade"}
                 </button>
                   </div>
                 );
