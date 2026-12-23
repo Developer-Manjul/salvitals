@@ -1,3 +1,4 @@
+import { openAIDocument } from "../utils/aiDocuments";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { buildApiUrl, getApiBaseUrl } from "../config/api";
 import "../styles/ai-assistant.scss";
@@ -2327,6 +2328,24 @@ export default function AIAssistant({ initialConversationId = "", initialTab = "
                               ? "Team"
                               : "AI Assistant"}
                         </span>
+
+                        {message.metadata?.type === "document" &&
+                          message.metadata?.documentId && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAIDocument(
+                                  message.metadata.documentId,
+                                  getToken()
+                                ).catch(() =>
+                                  alert("Unable to open this document.")
+                                )
+                              }
+                              style={{display:"inline-flex",alignItems:"center",gap:6,margin:"0 0 6px",padding:"6px 10px",border:"1px solid #d0d5dd",borderRadius:8,background:"#fff",cursor:"pointer",fontSize:12,fontWeight:600,maxWidth:"100%"}}
+                            >
+                              {"\uD83D\uDCCE "}{message.metadata.name || "Document"}
+                            </button>
+                          )}
 
                         <p style={{margin:0,whiteSpace:"pre-wrap",overflowWrap:"anywhere",wordBreak:"break-word"}}>
                           {message.sender === "visitor"

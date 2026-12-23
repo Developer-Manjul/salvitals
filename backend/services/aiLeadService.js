@@ -3,6 +3,7 @@ const AIMessage = require("../models/AIMessage");
 const { processNewLead } = require("./leadProcessingService");
 const { generateAILeadSummary } = require("./aiService");
 const { isExplicitWhatsAppOptIn } = require("../utils/whatsappConsent");
+const { attachDocumentsToLead } = require("./aiDocumentService");
 
 const SUMMARY_LABEL = "AI Chat - Lead Summary";
 
@@ -81,7 +82,7 @@ async function createAISummary(conversation, service) {
   }
 }
 
-async function syncAILead({ ownerId, conversation, service = "" }) {
+async function syncAILeadRecord({ ownerId, conversation, service = "" }) {
   const name = String(conversation.visitorName || "").trim();
   const phone = String(conversation.visitorPhone || "").trim();
   const email = String(conversation.visitorEmail || "").trim();
@@ -169,6 +170,21 @@ async function syncAILead({ ownerId, conversation, service = "" }) {
   });
 
   await processNewLead(lead, { sendCustomerWelcome: true });
+  return lead;
+}
+
+async function syncAILead(args) {
+  const lead = await syncAILeadRecord(args);
+  if (lead && args?.conversation?._id) {
+    try {
+      await attachDocumentsToLead({
+        lead,
+        conversationId: args.conversation._id,
+      });
+    } catch (error) {
+      console.error("AI LEAD DOCUMENT LINK ERROR:", error?.message || error);
+    }
+  }
   return lead;
 }
 

@@ -263,6 +263,28 @@ const leadSchema = new mongoose.Schema(
         },
 
         /* =========================================
+           AI CHAT DOCUMENTS (reference only; the
+           file itself lives in private storage)
+        ========================================== */
+
+        aiDocuments: {
+            type: [
+                {
+                    documentId: {
+                        type: mongoose.Schema.Types.ObjectId,
+                        ref: "AIDocument",
+                    },
+                    name: { type: String, trim: true, default: "" },
+                    mimeType: { type: String, default: "" },
+                    size: { type: Number, default: 0 },
+                    summary: { type: String, default: "" },
+                    uploadedAt: { type: Date, default: Date.now },
+                },
+            ],
+            default: [],
+        },
+
+        /* =========================================
            FOLLOW UPS
         ========================================== */
 

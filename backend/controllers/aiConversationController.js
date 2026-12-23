@@ -2832,3 +2832,13 @@ exports.closeConversation =
       });
     }
   };
+
+// Shared helpers for the document upload controller.
+exports.internals = {
+  getOrCreatePublicConversation,
+  saveAIReply,
+  reserveUsage,
+  safeText,
+  getContext,
+  requirePermission,
+};

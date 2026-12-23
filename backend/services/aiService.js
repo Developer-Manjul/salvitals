@@ -867,4 +867,5 @@ module.exports = {
   isAppointmentRequest,
   buildKnowledgeContext,
   removeUnverifiedWebsiteLinks,
+  extractOutputText,
 };

@@ -1095,6 +1095,129 @@ const apiOrigin = "https://salevitals.com";
     0 0 0 3px rgba(0, 101, 106, 0.08);
 }
 
+.attach-btn {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border: 1px solid #dfe4ea;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #5b6573;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.attach-btn:hover {
+  border-color: var(--ai-color);
+  color: var(--ai-color);
+}
+
+.attach-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.attach-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.file-preview {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #dfe4ea;
+  border-radius: 11px;
+  background: #f7f9fb;
+}
+
+.file-preview.show {
+  display: flex;
+}
+
+.file-preview.error {
+  border-color: #f0b4b4;
+  background: #fff6f6;
+}
+
+.file-thumb {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 8px;
+  background: #e8eef2;
+  color: var(--ai-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.file-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.file-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #263142;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-status {
+  font-size: 11px;
+  color: #6b7686;
+}
+
+.file-preview.error .file-status {
+  color: #b42318;
+}
+
+.file-remove {
+  border: 0;
+  background: transparent;
+  color: #6b7686;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.file-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-weight: 600;
+}
+
+.doc-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .send {
   width: 42px;
   height: 42px;
@@ -1298,7 +1421,26 @@ const apiOrigin = "https://salevitals.com";
       Powered by SaleVitals
     </div>
 
+    <div id="filePreview" class="file-preview"></div>
+
     <div class="input-row">
+      <input
+        id="fileInput"
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,application/pdf,image/jpeg,image/png,image/webp,text/plain"
+        style="display:none"
+      />
+
+      <button
+        id="attach"
+        class="attach-btn"
+        type="button"
+        aria-label="Attach a document"
+        title="Attach a document (PDF, JPG, PNG)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+      </button>
+
       <input
         id="input"
         type="text"
@@ -1693,6 +1835,10 @@ const apiOrigin = "https://salevitals.com";
     shadow.getElementById(
       "error"
     );
+
+  var attachBtn = shadow.getElementById("attach");
+  var fileInput = shadow.getElementById("fileInput");
+  var filePreview = shadow.getElementById("filePreview");
 
   var brandLogo =
     shadow.getElementById(
@@ -2089,10 +2235,28 @@ const apiOrigin = "https://salevitals.com";
           userBubble.className =
             "bubble";
 
-          userBubble.textContent =
-            String(
-              message.message || ""
-            );
+          var userMeta = message.metadata || {};
+
+          if (userMeta.type === "document") {
+            var chip = document.createElement("div");
+            chip.className = "doc-chip";
+            var chipName = document.createElement("span");
+            chipName.textContent = "\uD83D\uDCCE " + String(userMeta.name || "Document");
+            chip.appendChild(chipName);
+            userBubble.appendChild(chip);
+
+            var chipNote = String(message.message || "");
+            if (chipNote && chipNote.indexOf("Uploaded document:") !== 0) {
+              var noteEl = document.createElement("div");
+              noteEl.textContent = chipNote;
+              userBubble.appendChild(noteEl);
+            }
+          } else {
+            userBubble.textContent =
+              String(
+                message.message || ""
+              );
+          }
 
           row.appendChild(
             userBubble
@@ -2425,11 +2589,198 @@ const apiOrigin = "https://salevitals.com";
     }
   }
 
+  var MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+  var ALLOWED_EXT = ["pdf", "jpg", "jpeg", "png", "webp", "txt"];
+
+  function formatSize(bytes) {
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    return Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+
+  function renderFilePreview(statusText, isError) {
+    var file = state.pendingFile;
+    filePreview.innerHTML = "";
+    filePreview.className = "file-preview";
+
+    if (!file) return;
+
+    filePreview.className = "file-preview show" + (isError ? " error" : "");
+
+    var thumb = document.createElement("div");
+    thumb.className = "file-thumb";
+    if (String(file.type || "").indexOf("image/") === 0 && window.URL && URL.createObjectURL) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.src = URL.createObjectURL(file);
+      thumb.appendChild(img);
+    } else {
+      thumb.textContent = (file.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+    }
+
+    var meta = document.createElement("div");
+    meta.className = "file-meta";
+    var nameEl = document.createElement("div");
+    nameEl.className = "file-name";
+    nameEl.textContent = file.name;
+    var statusEl = document.createElement("div");
+    statusEl.className = "file-status";
+    statusEl.textContent = statusText || (formatSize(file.size) + " \u2022 Ready to send");
+    meta.appendChild(nameEl);
+    meta.appendChild(statusEl);
+
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "file-remove";
+    remove.setAttribute("aria-label", "Remove file");
+    remove.innerHTML = "&times;";
+    remove.disabled = state.sending;
+    remove.onclick = clearPendingFile;
+
+    filePreview.appendChild(thumb);
+    filePreview.appendChild(meta);
+    filePreview.appendChild(remove);
+  }
+
+  function clearPendingFile() {
+    state.pendingFile = null;
+    fileInput.value = "";
+    renderFilePreview();
+    setError("");
+  }
+
+  function onFileChosen() {
+    var file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+
+    var ext = (file.name.split(".").pop() || "").toLowerCase();
+
+    if (ALLOWED_EXT.indexOf(ext) === -1) {
+      fileInput.value = "";
+      setError("Unsupported file. Please upload a PDF, JPG, PNG, WEBP or TXT file.");
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      fileInput.value = "";
+      setError("File is too large. Maximum size is 5 MB.");
+      return;
+    }
+
+    if (file.size === 0) {
+      fileInput.value = "";
+      setError("The selected file is empty.");
+      return;
+    }
+
+    setError("");
+    state.pendingFile = file;
+    renderFilePreview();
+    input.focus();
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || "")); };
+      reader.onerror = function () { reject(new Error("Unable to read the file")); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function sendDocument(note) {
+    var file = state.pendingFile;
+    if (!file || state.sending) return;
+
+    setError("");
+    state.sending = true;
+    send.disabled = true;
+    attachBtn.disabled = true;
+    renderFilePreview("Uploading and reading your document...", false);
+
+    var optimistic = {
+      sender: "visitor",
+      message: note || ("Uploaded document: " + file.name),
+      metadata: { type: "document", name: file.name }
+    };
+    state.messages.push(optimistic);
+    input.value = "";
+    render();
+
+    var typingRow = document.createElement("div");
+    typingRow.className = "msg ai";
+    typingRow.id = "aiTypingIndicator";
+    var typingWrapper = document.createElement("div");
+    typingWrapper.className = "ai-message-wrap";
+    var typingLogo = document.createElement("div");
+    typingLogo.className = "message-logo";
+    typingLogo.innerHTML = iconHtml;
+    var typingBubble = document.createElement("div");
+    typingBubble.className = "typing-indicator";
+    typingBubble.innerHTML = "<span></span><span></span><span></span>";
+    typingWrapper.appendChild(typingLogo);
+    typingWrapper.appendChild(typingBubble);
+    typingRow.appendChild(typingWrapper);
+    body.appendChild(typingRow);
+    body.scrollTop = body.scrollHeight;
+
+    try {
+      var dataUrl = await readFileAsDataUrl(file);
+
+      var response = await fetch(apiBase + "/api/ai-widget/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assistantId: assistantId,
+          sessionId: sessionId,
+          fileName: file.name,
+          data: dataUrl,
+          message: note || "",
+          visitor: { pageUrl: window.location.href }
+        })
+      });
+
+      var data = await response.json().catch(function () { return {}; });
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to upload the document");
+      }
+
+      state.messages = state.messages.filter(function (m) { return m !== optimistic; });
+      if (data.visitorMessage) state.messages.push(data.visitorMessage);
+      state.conversation = data.conversation || state.conversation;
+      if (data.message) state.messages.push(data.message);
+
+      state.pendingFile = null;
+      fileInput.value = "";
+      renderFilePreview();
+    } catch (error) {
+      state.messages = state.messages.filter(function (m) { return m !== optimistic; });
+      renderFilePreview("Upload failed. Remove the file or try again.", true);
+      setError(error.message || "Unable to upload the document");
+    } finally {
+      var activeTyping = body.querySelector("#aiTypingIndicator");
+      if (activeTyping) activeTyping.remove();
+      state.sending = false;
+      send.disabled = false;
+      attachBtn.disabled = false;
+      if (state.pendingFile) renderFilePreview(
+        filePreview.querySelector(".file-status") ? filePreview.querySelector(".file-status").textContent : "",
+        filePreview.className.indexOf("error") > -1
+      );
+      input.focus();
+      render();
+    }
+  }
+
   async function sendMessage() {
     var text =
       String(
         input.value || ""
       ).trim();
+
+    if (state.pendingFile && !state.sending) {
+      return sendDocument(text);
+    }
 
     if (
       !text ||
@@ -2779,6 +3130,11 @@ close.onclick = function () {
 
   send.onclick =
     sendMessage;
+
+  attachBtn.onclick = function () {
+    if (!state.sending) fileInput.click();
+  };
+  fileInput.addEventListener("change", onFileChosen);
 
   input.addEventListener(
     "keydown",
