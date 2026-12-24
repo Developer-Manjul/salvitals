@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildApiUrl } from "../config/api";
-import { openAIDocument } from "../utils/aiDocuments";
+import DocumentsCard from "../components/DocumentsCard";
 import {
   isCompletedFollowUp,
   notifyFollowUpsChanged,
@@ -1741,6 +1741,8 @@ export default function LeadDetails({
             )}
           </section>
 
+          <DocumentsCard leadId={String(lead._id || leadId)} />
+
           {savedNotes.length > 0 && (
             <section
               className="lead-information-card lead-notes-card"
@@ -1823,33 +1825,6 @@ export default function LeadDetails({
                   <EditIcon size={17} />
                 </button>
               </header>
-
-              {lead?.aiDocuments?.length > 0 && (
-                <div style={{ padding: "16px 16px 0" }}>
-                  <strong style={{ fontSize: 13 }}>Uploaded documents</strong>
-                  {lead.aiDocuments.map((doc) => (
-                    <div
-                      key={String(doc.documentId)}
-                      style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openAIDocument(doc.documentId, getToken()).catch(() =>
-                            alert("Unable to open this document.")
-                          )
-                        }
-                        style={{ border: "1px solid #d0d5dd", borderRadius: 8, background: "#fff", padding: "6px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
-                      >
-                        {"\uD83D\uDCCE "}{doc.name || "Document"}
-                      </button>
-                      <small style={{ color: "#6b7686" }}>
-                        {Math.max(1, Math.round((doc.size || 0) / 1024))} KB
-                      </small>
-                    </div>
-                  ))}
-                </div>
-              )}
 
               <div
                 className="lead-saved-notes"

@@ -1,0 +1,196 @@
+.docs-card {
+  --docs-blue: #2563eb;
+  --docs-border: #e2e8f0;
+  background: #fff;
+  border: 1px solid var(--docs-border);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  min-width: 0;
+  container: docs / inline-size;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 13px 16px;
+    background: #f5f9ff;
+    border-bottom: 1px solid var(--docs-border);
+  }
+
+  &__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--docs-blue);
+    min-width: 0;
+
+    h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  }
+
+  &__count {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--docs-blue);
+  }
+
+  &__upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--docs-blue);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 8px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    &:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+  }
+
+  &__msg {
+    margin: 0;
+    padding: 9px 16px;
+    font-size: 12px;
+    color: #166534;
+    background: #f0fdf4;
+    border-bottom: 1px solid var(--docs-border);
+
+    &.is-error {
+      color: #b42318;
+      background: #fff6f6;
+    }
+  }
+
+  &__empty {
+    margin: 0;
+    padding: 20px 16px;
+    font-size: 13px;
+    color: #64748b;
+    text-align: center;
+  }
+
+  &__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--docs-border);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  &__icon {
+    flex: 0 0 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &.is-pdf {
+      background: #fee2e2;
+      color: #dc2626;
+    }
+    &.is-image {
+      background: #d1fae5;
+      color: #059669;
+    }
+    &.is-doc {
+      background: #dbeafe;
+      color: #2563eb;
+    }
+  }
+
+  &__meta {
+    flex: 1;
+    min-width: 0;
+
+    strong {
+      display: block;
+      font-size: 13px;
+      color: #0f172a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      display: block;
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 0;
+      background: transparent;
+      color: var(--docs-blue);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+
+      &:hover {
+        background: #eff6ff;
+      }
+
+      &.is-danger {
+        color: #dc2626;
+        &:hover {
+          background: #fef2f2;
+        }
+      }
+    }
+  }
+}
+
+// Narrow containers (e.g. the lead sidebar): actions move under the
+// file name so long names and the buttons never squeeze each other.
+@container docs (max-width: 460px) {
+  .docs-card__row {
+    flex-wrap: wrap;
+  }
+  .docs-card__meta {
+    flex-basis: calc(100% - 60px);
+  }
+  .docs-card__actions {
+    flex-basis: 100%;
+    padding-left: 50px;
+  }
+}

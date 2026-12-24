@@ -28,9 +28,20 @@ const TYPES = {
   png: { mime: "image/png", ext: "png" },
   webp: { mime: "image/webp", ext: "webp" },
   text: { mime: "text/plain", ext: "txt" },
+  doc: { mime: "application/msword", ext: "doc" },
+  docx: {
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ext: "docx",
+  },
 };
 
+// Chat-widget uploads keep their original, narrower whitelist.
+const CHAT_ALLOWED = ["pdf", "jpeg", "png", "webp", "text"];
+// CRM Documents section (Lead / Contact pages).
+const CRM_ALLOWED = ["pdf", "jpeg", "png", "doc", "docx"];
+
 const SUPPORTED_LABEL = "PDF, JPG, PNG, WEBP or TXT";
+const CRM_LABEL = "PDF, JPG, PNG, DOC or DOCX";
 
 // Same rule the chat controller already uses: the CRM account's
 // business category (User.speciality) decides the behaviour.
@@ -48,30 +59,56 @@ function sanitizeFileName(value) {
   return clean || "document";
 }
 
-function detectType(buffer, fileName = "") {
+function detectType(buffer, fileName = "", allowed = CHAT_ALLOWED) {
+  const found = detectAnyType(buffer, fileName);
+  if (!found) return null;
+  return allowed.includes(found.key) ? found.type : null;
+}
+
+function detectAnyType(buffer, fileName = "") {
+  const t = (key) => ({ key, type: TYPES[key] });
   if (!buffer || buffer.length < 8) return null;
 
-  if (buffer.slice(0, 5).toString("latin1") === "%PDF-") return TYPES.pdf;
+  // Word documents are checked by signature AND extension, because the
+  // same containers are used by Excel/PowerPoint.
+  if (
+    buffer
+      .slice(0, 8)
+      .equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) &&
+    /\.doc$/i.test(fileName)
+  ) {
+    return t("doc");
+  }
+  if (
+    buffer.slice(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) &&
+    /\.docx$/i.test(fileName) &&
+    buffer.includes("word/") &&
+    buffer.includes("[Content_Types].xml")
+  ) {
+    return t("docx");
+  }
+
+  if (buffer.slice(0, 5).toString("latin1") === "%PDF-") return t("pdf");
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return TYPES.jpeg;
+    return t("jpeg");
   }
   if (
     buffer
       .slice(0, 8)
       .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   ) {
-    return TYPES.png;
+    return t("png");
   }
   if (
     buffer.slice(0, 4).toString("latin1") === "RIFF" &&
     buffer.slice(8, 12).toString("latin1") === "WEBP"
   ) {
-    return TYPES.webp;
+    return t("webp");
   }
 
   if (/\.txt$/i.test(fileName)) {
     const sample = buffer.slice(0, 4096);
-    if (!sample.includes(0)) return TYPES.text;
+    if (!sample.includes(0)) return t("text");
   }
 
   return null;
@@ -79,7 +116,7 @@ function detectType(buffer, fileName = "") {
 
 // Decodes and validates a base64 upload. Throws an Error with a
 // user-safe `.message` and `.status` on any problem.
-function parseUpload({ fileName, data }) {
+function parseUpload({ fileName, data, allowed = CHAT_ALLOWED }) {
   const fail = (message, status = 400) => {
     const error = new Error(message);
     error.status = status;
@@ -110,10 +147,11 @@ function parseUpload({ fileName, data }) {
   }
 
   const cleanName = sanitizeFileName(fileName);
-  const type = detectType(buffer, cleanName);
+  const type = detectType(buffer, cleanName, allowed);
 
   if (!type) {
-    throw fail(`Unsupported file. Please upload a ${SUPPORTED_LABEL} file.`, 415);
+    const label = allowed === CRM_ALLOWED ? CRM_LABEL : SUPPORTED_LABEL;
+    throw fail(`Unsupported file. Please upload a ${label} file.`, 415);
   }
 
   return { buffer, type, fileName: cleanName };
@@ -383,6 +421,8 @@ async function attachDocumentsToLead({ lead, conversationId }) {
 
 module.exports = {
   MAX_FILE_BYTES,
+  CRM_ALLOWED,
+  TYPES,
   MAX_DOCUMENTS_PER_CONVERSATION,
   SUPPORTED_LABEL,
   isHealthcareCategory,

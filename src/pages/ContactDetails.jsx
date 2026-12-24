@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { buildApiUrl } from "../config/api";
+import DocumentsCard from "../components/DocumentsCard";
 import {
   completionLabel,
 } from "../utils/followUpLifecycle";
@@ -1200,6 +1201,8 @@ export default function ContactDetails({
             )}
 
           </section>
+
+          <DocumentsCard contactId={String(contact._id || contactId)} />
 
         </aside>
 
