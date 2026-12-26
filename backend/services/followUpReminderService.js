@@ -16,10 +16,21 @@ const { isValidTimezone } = require("../utils/leadWhatsAppSchedule");
 const TEMPLATE_NAME = "followup_reminder";
 const TEMPLATE_LANGUAGE = "en";
 
-const MAX_ATTEMPTS = 3;
+const crypto = require("crypto");
+
+// Rules: 1st message at the follow-up time, 2nd exactly 5 minutes after the
+// 1st one was sent (only if the follow-up is untouched), never a 3rd.
+const MAX_MESSAGES = 2;
+const SECOND_DELAY_MS = 5 * 60 * 1000;
+const MAX_STAGE_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 60 * 1000;
-const STALE_PROCESSING_MS = 10 * 60 * 1000;
+// Longer than the 30s Meta request timeout, so a live send never loses its lock.
+const LEASE_MS = 2 * 60 * 1000;
 const SCAN_LIMIT = 500;
+const MAX_PER_CYCLE = 200;
+
+// Unique per process, so PM2 workers can be told apart in the lock field.
+const INSTANCE_ID = `${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
 
 // How late a reminder may still be sent (e.g. after a server restart).
 // Past this, the follow-up time is too stale for a reminder to be useful.
@@ -145,17 +156,49 @@ async function sendReminderTemplate({ to, parameters }) {
     return response.data?.messages?.[0]?.id || "";
 }
 
-function finish(reminderId, fields) {
+const wasChanged = (followUp, reminder) =>
+    String(followUp.status || "") !== String(reminder.followUpStatus || "") ||
+    (Number(followUp.attemptCount) || 0) !== (Number(reminder.attemptSnapshot) || 0);
+
+// Ends the reminder for good (cancelled / skipped / failed).
+function stop(reminder, owner, status, reason) {
     return FollowUpReminder.updateOne(
-        { _id: reminderId, status: "processing" },
-        { $set: fields }
+        { _id: reminder._id, lockOwner: owner },
+        {
+            $set: {
+                status,
+                reason: String(reason || "").slice(0, 500),
+                nextDueAt: null,
+                inFlight: 0,
+                lockedUntil: null,
+                lockOwner: "",
+            },
+        }
     );
 }
 
-// Sends one claimed (status "processing") reminder. Everything is
-// re-checked against the database first, so a follow-up that was completed,
-// deleted or rescheduled since it was picked up never produces a message.
-async function deliverReminder(reminder, now = new Date()) {
+// Sends the next message (1st or 2nd) of one reminder that this process has
+// leased. Everything is re-checked against the database right before sending,
+// so a follow-up that was completed, changed, rescheduled or deleted never
+// produces a message.
+// Lets the scheduler wake up exactly when a 2nd message falls due, instead of
+// waiting for the next 10 second tick. Other processes still catch it on
+// their regular tick, and the atomic claim keeps that safe.
+let wakeUpAt = () => {};
+
+async function deliverReminder(
+    reminder,
+    now = new Date(),
+    owner = INSTANCE_ID,
+    clock = () => new Date()
+) {
+    const stage = (Number(reminder.messageCount) || 0) + 1;
+
+    // Hard cap: a 3rd message can never be sent.
+    if (stage > MAX_MESSAGES) {
+        return stop(reminder, owner, "done", "max_messages_reached");
+    }
+
     const lead = await Lead.findOne({
         _id: reminder.leadId,
         userId: reminder.userId,
@@ -167,36 +210,61 @@ async function deliverReminder(reminder, now = new Date()) {
         (item) => String(item._id) === String(reminder.followUpId)
     );
 
-    if (!followUp) {
-        return finish(reminder._id, { status: "cancelled", reason: "follow_up_removed" });
-    }
+    if (!followUp) return stop(reminder, owner, "cancelled", "follow_up_removed");
     if (!sameInstant(followUp.date, reminder.scheduledFor)) {
-        return finish(reminder._id, { status: "cancelled", reason: "rescheduled" });
+        return stop(reminder, owner, "cancelled", "rescheduled");
     }
     if (!isReminderEligible(followUp)) {
-        return finish(reminder._id, { status: "cancelled", reason: "completed_or_disabled" });
+        return stop(reminder, owner, "cancelled", "completed_or_disabled");
     }
-    if (now.getTime() - new Date(reminder.scheduledFor).getTime() > catchUpMs()) {
-        return finish(reminder._id, { status: "skipped", reason: "missed_window" });
+    if (wasChanged(followUp, reminder)) {
+        return stop(reminder, owner, "cancelled", "status_changed");
+    }
+
+    const dueAt = stage === 1 ? reminder.scheduledFor : reminder.nextDueAt;
+    if (now.getTime() - new Date(dueAt).getTime() > catchUpMs()) {
+        return stop(reminder, owner, "skipped", "missed_window");
     }
 
     // Always the owner's own settings: reminders never cross workspaces.
+    // The existing "Enable lead notifications" switch controls reminders too.
     const settings = await LeadWhatsAppSetting.findOne({
         userId: reminder.userId,
     }).lean();
     const recipient = normalizePhone(settings?.recipientNumber);
 
-    // The single "Enable lead notifications" switch controls reminders too.
-    if (!settings?.enabled) {
-        return finish(reminder._id, { status: "skipped", reason: "disabled" });
-    }
-    if (!recipient) {
-        return finish(reminder._id, { status: "skipped", reason: "invalid_recipient" });
-    }
+    if (!settings?.enabled) return stop(reminder, owner, "skipped", "disabled");
+    if (!recipient) return stop(reminder, owner, "skipped", "invalid_recipient");
 
     const reservation = await reserveWhatsAppQuota(reminder.userId);
     if (!reservation.reserved) {
-        return finish(reminder._id, { status: "skipped", reason: "quota_exhausted" });
+        return stop(reminder, owner, "skipped", "quota_exhausted");
+    }
+
+    const giveBackCredit = async () => {
+        try {
+            await releaseWhatsAppQuota(reminder.userId, reservation.bucket);
+        } catch (error) {
+            console.error("FOLLOW-UP REMINDER QUOTA RELEASE ERROR:", error.message);
+        }
+    };
+
+    // "Send started" marker. If this process dies after Meta accepted the
+    // message but before we record it, the marker tells recovery NOT to send
+    // again (a missed reminder is better than a duplicate).
+    const marked = await FollowUpReminder.updateOne(
+        {
+            _id: reminder._id,
+            lockOwner: owner,
+            messageCount: stage - 1,
+            inFlight: 0,
+            status: "active",
+        },
+        { $set: { inFlight: stage } }
+    );
+    if (!marked?.modifiedCount) {
+        await giveBackCredit(); // lost the lock: someone else owns it now
+        return null;
     }
 
     try {
@@ -209,12 +277,32 @@ async function deliverReminder(reminder, now = new Date()) {
             }),
         });
 
-        return finish(reminder._id, {
-            status: "sent",
-            sentAt: new Date(),
-            messageId,
+        // The 5 minutes are counted from the moment Meta answered
+        // successfully, not from when this cycle started.
+        const sentAt = clock();
+        const nextDueAt =
+            stage >= MAX_MESSAGES
+                ? null
+                : new Date(sentAt.getTime() + SECOND_DELAY_MS);
+
+        const set = {
+            messageCount: stage,
+            inFlight: 0,
+            attempts: 0,
             reason: "",
-        });
+            lockedUntil: null,
+            lockOwner: "",
+            status: stage >= MAX_MESSAGES ? "done" : "active",
+            nextDueAt,
+            [stage === 1 ? "firstSentAt" : "secondSentAt"]: sentAt,
+        };
+
+        const saved = await FollowUpReminder.updateOne(
+            { _id: reminder._id, lockOwner: owner, inFlight: stage },
+            { $set: set, $push: { messageIds: messageId } }
+        );
+        if (nextDueAt) wakeUpAt(nextDueAt);
+        return saved;
     } catch (error) {
         const status = error.response?.status;
         const message = String(
@@ -223,73 +311,107 @@ async function deliverReminder(reminder, now = new Date()) {
                 "WhatsApp send failed."
         ).slice(0, 500);
 
-        // Meta answered with a rejection: nothing was sent, give the credit back.
-        if (error.response || error.notConfigured) {
-            try {
-                await releaseWhatsAppQuota(reminder.userId, reservation.bucket);
-            } catch (releaseError) {
-                console.error("FOLLOW-UP REMINDER QUOTA RELEASE ERROR:", releaseError.message);
-            }
-        }
-
-        // Missing API credentials: nothing to retry until the server is configured.
         if (error.notConfigured) {
-            return finish(reminder._id, { status: "skipped", reason: "api_not_configured" });
+            await giveBackCredit();
+            return stop(reminder, owner, "skipped", "api_not_configured");
         }
 
+        // Meta answered with a rejection: nothing was sent, give the credit back.
+        if (error.response) await giveBackCredit();
+
+        const attempts = (Number(reminder.attempts) || 0) + 1;
         const transient = status === 429 || status >= 500;
-        if (transient && reminder.attempts < MAX_ATTEMPTS) {
-            return finish(reminder._id, {
-                status: "pending",
-                reason: message,
-                retryAfter: new Date(now.getTime() + RETRY_DELAY_MS * reminder.attempts),
-            });
+
+        if (transient && attempts < MAX_STAGE_ATTEMPTS) {
+            return FollowUpReminder.updateOne(
+                { _id: reminder._id, lockOwner: owner, inFlight: stage },
+                {
+                    $set: {
+                        inFlight: 0,
+                        attempts,
+                        reason: message,
+                        lockedUntil: null,
+                        lockOwner: "",
+                        nextDueAt: new Date(now.getTime() + RETRY_DELAY_MS * attempts),
+                    },
+                }
+            );
         }
 
         // A timeout / network drop (no response) is deliberately NOT retried:
         // the message may already have been delivered, and duplicates are worse.
         console.error("FOLLOW-UP REMINDER SEND ERROR:", message);
-        return finish(reminder._id, {
-            status: "failed",
-            reason: error.response ? message : `uncertain: ${message}`,
-        });
+        return stop(
+            reminder,
+            owner,
+            "failed",
+            error.response ? message : `uncertain: ${message}`
+        );
     }
 }
 
-// Registers the reminder for this exact follow-up time. Returns the new
-// row only for the one caller that created it; everyone else gets null.
-async function claimNewReminder(lead, followUp) {
+// Creates the reminder row for a follow-up that has just become due.
+// Only the one process that inserts it proceeds; the unique index makes
+// every other attempt a harmless duplicate-key error.
+async function seedReminder(lead, followUp) {
     try {
-        return await FollowUpReminder.create({
+        await FollowUpReminder.create({
             userId: lead.userId,
             leadId: lead._id,
             followUpId: followUp._id,
             scheduledFor: followUp.date,
-            status: "processing",
-            attempts: 1,
+            status: "active",
+            followUpStatus: String(followUp.status || ""),
+            attemptSnapshot: Number(followUp.attemptCount) || 0,
+            messageCount: 0,
+            nextDueAt: followUp.date,
         });
+        return true;
     } catch (error) {
-        if (error?.code === 11000) return null;
+        if (error?.code === 11000) return false;
         throw error;
     }
 }
 
-async function runFollowUpReminderCycle(now = new Date()) {
-    const summary = { claimed: 0, retried: 0, recovered: 0 };
+// Atomically takes the next due reminder. Two processes can never get the
+// same one: the lease is written by the same operation that finds it.
+function claimNext(now, owner) {
+    return FollowUpReminder.findOneAndUpdate(
+        {
+            status: "active",
+            messageCount: { $lt: MAX_MESSAGES },
+            inFlight: 0,
+            nextDueAt: { $lte: now },
+            $or: [{ lockedUntil: null }, { lockedUntil: { $lt: now } }],
+        },
+        {
+            $set: {
+                lockedUntil: new Date(now.getTime() + LEASE_MS),
+                lockOwner: owner,
+            },
+        },
+        { returnDocument: "after", sort: { nextDueAt: 1 } }
+    );
+}
+
+async function runFollowUpReminderCycle(
+    now = new Date(),
+    owner = INSTANCE_ID,
+    clock = () => new Date()
+) {
+    const summary = { seeded: 0, processed: 0, recovered: 0 };
     const from = new Date(now.getTime() - catchUpMs());
 
-    // 1. Interrupted sends are not retried (they may have gone out).
+    // 1. A process died mid-send: we cannot know whether Meta got it, so
+    //    stop this reminder instead of risking a duplicate.
     const stale = await FollowUpReminder.updateMany(
-        {
-            status: "processing",
-            updatedAt: { $lt: new Date(now.getTime() - STALE_PROCESSING_MS) },
-        },
-        { $set: { status: "failed", reason: "interrupted" } }
+        { status: "active", inFlight: { $gt: 0 }, lockedUntil: { $lt: now } },
+        { $set: { status: "failed", reason: "interrupted_uncertain", inFlight: 0, nextDueAt: null } }
     );
     summary.recovered = stale?.modifiedCount || 0;
 
-    // 2. Follow-ups that have just become due (or were missed while the
-    //    server was down, within the catch-up window).
+    // 2. Follow-ups that just became due (or were missed during downtime,
+    //    within the catch-up window) get their reminder row.
     const leads = await Lead.find({
         followUps: {
             $elemMatch: {
@@ -307,46 +429,92 @@ async function runFollowUpReminderCycle(now = new Date()) {
             const due = new Date(followUp.date);
             if (due < from || due > now) continue;
             if (!isReminderEligible(followUp)) continue;
-
-            const reminder = await claimNewReminder(lead, followUp);
-            if (!reminder) continue;
-
-            summary.claimed += 1;
-            try {
-                await deliverReminder(reminder.toObject ? reminder.toObject() : reminder, now);
-            } catch (error) {
-                console.error("FOLLOW-UP REMINDER ERROR:", error?.message || error);
-                await finish(reminder._id, { status: "failed", reason: "internal_error" });
-            }
+            if (await seedReminder(lead, followUp)) summary.seeded += 1;
         }
     }
 
-    // 3. Retries after a temporary Meta error.
-    for (;;) {
-        const retry = await FollowUpReminder.findOneAndUpdate(
-            { status: "pending", retryAfter: { $lte: now } },
-            { $set: { status: "processing", retryAfter: null }, $inc: { attempts: 1 } },
-            { new: true }
-        );
-        if (!retry) break;
+    // 3. Send whatever is due: 1st messages and 2nd messages (5 min later).
+    for (let i = 0; i < MAX_PER_CYCLE; i += 1) {
+        const reminder = await claimNext(now, owner);
+        if (!reminder) break;
 
-        summary.retried += 1;
+        summary.processed += 1;
         try {
-            await deliverReminder(retry.toObject ? retry.toObject() : retry, now);
+            await deliverReminder(
+                reminder.toObject ? reminder.toObject() : reminder,
+                now,
+                owner,
+                clock
+            );
         } catch (error) {
-            console.error("FOLLOW-UP REMINDER RETRY ERROR:", error?.message || error);
-            await finish(retry._id, { status: "failed", reason: "internal_error" });
+            console.error("FOLLOW-UP REMINDER ERROR:", error?.message || error);
+            await stop(reminder, owner, "failed", "internal_error");
         }
     }
 
     return summary;
 }
 
-// Polls the database, so nothing lives in memory: a restart simply
-// resumes from whatever is stored, including the catch-up window.
-function startFollowUpReminderScheduler({ intervalMs = 20000 } = {}) {
+const KEY_FIELDS = { leadId: 1, followUpId: 1, scheduledFor: 1 };
+
+// The unique index is the last line of defence against duplicates, so the
+// scheduler refuses to run without it. Rows duplicated by an earlier
+// version (which would block building the index) are cleaned first.
+async function ensureReminderIndexes() {
+    const groups = await FollowUpReminder.aggregate([
+        { $sort: { createdAt: 1 } },
+        {
+            $group: {
+                _id: {
+                    leadId: "$leadId",
+                    followUpId: "$followUpId",
+                    scheduledFor: "$scheduledFor",
+                },
+                ids: { $push: "$_id" },
+                count: { $sum: 1 },
+            },
+        },
+        { $match: { count: { $gt: 1 } } },
+    ]);
+
+    for (const group of groups) {
+        await FollowUpReminder.deleteMany({ _id: { $in: group.ids.slice(1) } });
+    }
+
+    await FollowUpReminder.createIndexes();
+
+    const indexes = await FollowUpReminder.collection.indexes();
+    const present = indexes.some(
+        (index) =>
+            index.unique === true &&
+            JSON.stringify(index.key) === JSON.stringify(KEY_FIELDS)
+    );
+    if (!present) {
+        throw new Error("Unique reminder index is missing.");
+    }
+    return { removedDuplicateGroups: groups.length };
+}
+
+// Polls the database, so nothing lives in memory: a restart simply resumes
+// from whatever is stored. Safe to run in every PM2 process.
+async function startFollowUpReminderScheduler({ intervalMs = 10000 } = {}) {
     if (String(process.env.FOLLOWUP_REMINDERS_ENABLED).toLowerCase() === "false") {
         console.log("Follow-up WhatsApp reminders are disabled by configuration.");
+        return null;
+    }
+
+    try {
+        const result = await ensureReminderIndexes();
+        if (result.removedDuplicateGroups) {
+            console.log(
+                `Follow-up reminders: removed ${result.removedDuplicateGroups} duplicate reminder record(s).`
+            );
+        }
+    } catch (error) {
+        console.error(
+            "FOLLOW-UP REMINDERS NOT STARTED (duplicate protection unavailable):",
+            error?.message || error
+        );
         return null;
     }
 
@@ -363,19 +531,29 @@ function startFollowUpReminderScheduler({ intervalMs = 20000 } = {}) {
         }
     };
 
-    setTimeout(tick, 5000);
+    setTimeout(tick, 3000);
     const timer = setInterval(tick, intervalMs);
-    console.log("Follow-up WhatsApp reminder scheduler started.");
+
+    // Extra one-off tick at the exact moment a 2nd message is due.
+    wakeUpAt = (due) => {
+        const delay = Math.max(0, new Date(due).getTime() - Date.now()) + 50;
+        const fire = () => (running ? setTimeout(fire, 200) : tick());
+        setTimeout(fire, delay);
+    };
+    console.log(`Follow-up WhatsApp reminder scheduler started (instance ${INSTANCE_ID}).`);
     return timer;
 }
 
 module.exports = {
     runFollowUpReminderCycle,
     startFollowUpReminderScheduler,
+    ensureReminderIndexes,
     deliverReminder,
-    TEMPLATE_NAME,
-    TEMPLATE_LANGUAGE,
     isReminderEligible,
     formatFollowUpDateTime,
     buildReminderParameters,
+    TEMPLATE_NAME,
+    TEMPLATE_LANGUAGE,
+    SECOND_DELAY_MS,
+    MAX_MESSAGES,
 };

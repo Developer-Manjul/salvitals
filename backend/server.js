@@ -313,7 +313,9 @@ mongoose
                 `AI Widget API: http://localhost:${PORT}/api/ai-widget`
             );
 
-            startFollowUpReminderScheduler();
+            startFollowUpReminderScheduler().catch((error) =>
+                console.error("Follow-up reminder scheduler failed to start:", error?.message || error)
+            );
             console.log(
     `Pharmacy Invoices API: http://localhost:${PORT}/api/pharmacy-invoices`
 );
