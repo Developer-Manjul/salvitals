@@ -1229,4 +1229,6 @@ module.exports = {
     isWithinAllowedWindow,
     normalizePhone,
     normalizeLeadSource,
+    reserveWhatsAppQuota,
+    releaseWhatsAppQuota,
 };

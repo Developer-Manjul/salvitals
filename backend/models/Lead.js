@@ -481,6 +481,9 @@ const leadSchema = new mongoose.Schema(
     }
 );
 
+// Used by the follow-up WhatsApp reminder scheduler.
+leadSchema.index({ "followUps.date": 1 });
+
 /* =========================================
    META LEAD DUPLICATE PROTECTION
 ========================================= */

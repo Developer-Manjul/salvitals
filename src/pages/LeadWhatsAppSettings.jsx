@@ -505,8 +505,9 @@ export default function LeadWhatsAppSettings() {
             <div>
               <strong>Enable lead notifications</strong>
               <p>
-                Turn automatic WhatsApp lead alerts on or off.
-                When enabled, you can receive alerts for new leads.
+                Turn automatic WhatsApp alerts on or off. When enabled, you
+                receive alerts for new leads and a reminder at the scheduled
+                time of each lead follow-up.
               </p>
 
               <span

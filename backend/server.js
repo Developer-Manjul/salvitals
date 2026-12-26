@@ -79,6 +79,7 @@ const googleIntegrationRoutes = require("./routes/googleIntegrationRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const contactRoutes = require("./routes/contactRoutes");
 const crmDocumentRoutes = require("./routes/crmDocumentRoutes");
+const { startFollowUpReminderScheduler } = require("./services/followUpReminderService");
 const invoiceRoutes = require("./routes/invoiceRoutes");
 const pharmacyRoutes = require("./routes/PharmacyRoutes");
 const pharmacyInvoiceRoutes = require("./routes/PharmacyInvoiceRoutes");
@@ -311,6 +312,8 @@ mongoose
             console.log(
                 `AI Widget API: http://localhost:${PORT}/api/ai-widget`
             );
+
+            startFollowUpReminderScheduler();
             console.log(
     `Pharmacy Invoices API: http://localhost:${PORT}/api/pharmacy-invoices`
 );
