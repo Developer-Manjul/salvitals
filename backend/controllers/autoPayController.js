@@ -13,6 +13,7 @@ const {
 const {
     planExistingSubscription,
 } = require("../utils/autoPayExisting");
+const { isFirstCharge } = require("../utils/autoPayCheckout");
 
 
 
@@ -272,6 +273,85 @@ async function getOrCreateAutoPayPlan({
 
     return savedPlan;
 }
+
+/*
+ * Single-checkout AutoPay: creates a Razorpay subscription whose first cycle
+ * starts when the paid period ends (original recurring price), and charges
+ * the amount owed today upfront as a subscription addon together with the
+ * mandate authorisation. One Razorpay popup does both.
+ */
+exports.createCombinedAutoPaySubscription = async function ({
+    userId,
+    orderId,
+    planId,
+    planName,
+    months,
+    recurringAmount,
+    recurringPaise,
+    upfrontPaise,
+    startAt,
+    includedAddons = [],
+    upfrontLabel = "SaleVitals payment",
+}) {
+    if (process.env.AUTOPAY_ENABLED !== "true") {
+        throw new Error("AutoPay is not enabled.");
+    }
+
+    const startAtSeconds = Math.floor(new Date(startAt).getTime() / 1000);
+
+    if (
+        !Number.isFinite(startAtSeconds) ||
+        startAtSeconds * 1000 < Date.now() + 10 * 60 * 1000
+    ) {
+        throw new Error("AutoPay start date is too soon.");
+    }
+
+    const planKey = [planId, months, "INR", recurringPaise].join("_");
+
+    const savedPlan = await getOrCreateAutoPayPlan({
+        planKey,
+        planName: `SaleVitals ${planName} - ${months} month(s)`,
+        currency: "INR",
+        amount: recurringAmount,
+        periodMonths: months,
+    });
+
+    if (
+        !savedPlan?.planId ||
+        Math.round(Number(savedPlan.amount) * 100) !== recurringPaise
+    ) {
+        throw new Error("Saved AutoPay plan does not match the calculated amount.");
+    }
+
+    const subscription = await razorpay.subscriptions.create({
+        plan_id: savedPlan.planId,
+        total_count: Math.floor(120 / months),
+        customer_notify: true,
+        start_at: startAtSeconds,
+        addons: [
+            {
+                item: {
+                    name: String(upfrontLabel).slice(0, 100),
+                    amount: upfrontPaise,
+                    currency: "INR",
+                },
+            },
+        ],
+        notes: {
+            userId: String(userId),
+            orderId: String(orderId),
+            planId: String(planId),
+            periodMonths: String(months),
+            includedAddons: JSON.stringify(includedAddons),
+            total: String(recurringAmount),
+            combined: "true",
+        },
+    });
+
+    return { subscription, planId: savedPlan.planId };
+};
+
+exports.getOrCreateAutoPayPlan = getOrCreateAutoPayPlan;
 
 exports.createAutoPaySubscription = async (req, res) => {
     try {
@@ -1008,7 +1088,49 @@ exports.handleAutoPayWebhook = async (req, res) => {
 
         console.log("VERIFIED RAZORPAY WEBHOOK EVENT:", event);
 
-        if (event === "subscription.charged") {
+        // The first payment of a single-checkout subscription settles the
+        // cart order; it must never be treated as an AutoPay renewal.
+        let firstChargeHandled = false;
+
+        if (
+            event === "subscription.charged" &&
+            String(webhookNotes.combined || "") === "true" &&
+            webhookNotes.orderId &&
+            mongoose.Types.ObjectId.isValid(String(webhookNotes.orderId))
+        ) {
+            const initialOrder = await Order.findOne({
+                _id: webhookNotes.orderId,
+                razorpaySubscriptionId: subscriptionEntity.id || "",
+            }).lean();
+
+            if (
+                isFirstCharge({
+                    initialOrder,
+                    paymentId: paymentEntity.id || "",
+                })
+            ) {
+                firstChargeHandled = true;
+
+                if (initialOrder.paymentStatus !== "paid") {
+                    // Lazy require: paymentController is loaded after this file.
+                    const { settleCombinedPayment } = require("./paymentController");
+                    const result = await settleCombinedPayment({
+                        paymentId: paymentEntity.id,
+                        subscriptionId: subscriptionEntity.id,
+                    });
+
+                    if (result.status >= 400) {
+                        throw new Error(
+                            `First AutoPay payment could not be settled: ${
+                                result.body?.message || result.status
+                            }`
+                        );
+                    }
+                }
+            }
+        }
+
+        if (event === "subscription.charged" && !firstChargeHandled) {
             const razorpaySubscriptionId = subscriptionEntity.id || "";
             const razorpayPaymentId = paymentEntity.id || "";
 

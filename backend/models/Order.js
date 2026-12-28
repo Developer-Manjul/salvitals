@@ -214,6 +214,13 @@ const orderSchema = new mongoose.Schema(
             index: true,
         },
 
+        // Short lock so the browser verify and the webhook cannot both
+        // activate the same single-checkout order.
+        settlementLockedAt: {
+            type: Date,
+            default: null,
+        },
+
         billingPeriodStart: {
             type: Date,
             default: null,

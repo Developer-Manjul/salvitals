@@ -657,6 +657,7 @@ const handleSubscriptionPayment = async () => {
           .filter((item) => item.id !== "pharmacy_invoice")
           .map((item) => ({ addonType: item.id, quantity: Number(item.quantity || 1) })),
         voucherCode: voucherApplied ? voucherCode.trim().toUpperCase() : "",
+        enableAutoPay: Boolean(enableAutoPay),
       }),
     });
     const data = await response.json();
@@ -671,6 +672,51 @@ const handleSubscriptionPayment = async () => {
     if (!razorpayLoaded) {
       throw new Error("Unable to load Razorpay.");
     }
+    // Single checkout: payment + AutoPay mandate in one popup.
+    if (order.autoPay?.mode === "combined") {
+      const combined = new window.Razorpay({
+        key: order.autoPay.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        subscription_id: order.autoPay.subscriptionId,
+        name: "SaleVitals",
+        description: `${planName} Plan - ${selectedMonths} month${selectedMonths > 1 ? "s" : ""} (AutoPay)`,
+        handler: async (paymentResponse) => {
+          try {
+            const verifyResponse = await fetch(`${apiBase}/api/payment/verify`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                razorpay_payment_id: paymentResponse.razorpay_payment_id,
+                razorpay_subscription_id: paymentResponse.razorpay_subscription_id,
+                razorpay_signature: paymentResponse.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyResponse.json();
+            if (!verifyResponse.ok || !verifyData.success) {
+              throw new Error(verifyData.message || "Payment verification failed. Please contact support before retrying.");
+            }
+            localStorage.removeItem("selectedPlan");
+            goTo("/dashboard");
+          } catch (err) {
+            setError(err.message || "Payment was processed, but confirmation needs attention. Please contact support before retrying.");
+            setLoading(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setError("Payment checkout was closed.");
+            setLoading(false);
+          },
+        },
+        theme: { color: "#236c73" },
+      });
+      combined.on("payment.failed", (paymentError) => {
+        setError(paymentError?.error?.description || "Payment failed.");
+        setLoading(false);
+      });
+      combined.open();
+      return;
+    }
+
     const razorpay = new window.Razorpay({
       key: import.meta.env.VITE_RAZORPAY_KEY_ID,
       amount: order.amount,

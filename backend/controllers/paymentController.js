@@ -1,8 +1,17 @@
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
+const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 
 const Order = require("../models/Order");
+const {
+    planCombinedAutoPay,
+    verifySubscriptionSignature,
+    validateCombinedPayment,
+} = require("../utils/autoPayCheckout");
+const {
+    createCombinedAutoPaySubscription,
+} = require("./autoPayController");
 const User = require("../models/User");
 const sendInvoiceEmail = require("../utils/sendInvoiceEmail");
 const { hasPaidSetupFee } = require("../utils/setupFee");
@@ -1195,6 +1204,113 @@ exports.getPaymentStatus = async (req, res) => {
 
 
 
+/*
+ * Builds the single-checkout order (Razorpay subscription + pending Order).
+ * Returns the order payload for the browser, or null when this cart should
+ * use the normal two-step flow.
+ */
+async function createCombinedCheckout(ctx) {
+    const {
+        user, userId, plan, normalizedPlanId, months, curr, periodLabel,
+        country, calculation, calculatedAddons, appliedVoucherCode,
+        voucherDiscount, planAmountAfterVoucher, setupFee, addonsAmount,
+        tax, totalAmount,
+    } = ctx;
+
+    const existing = user.subscription || {};
+
+    const plannedAutoPay = planCombinedAutoPay({
+        currency: curr,
+        months,
+        originalPlanAmount: calculation.discountedAmount,
+        totalAmount,
+        addons: calculatedAddons,
+        hasExistingAutoPay: Boolean(
+            existing.razorpaySubscriptionId && existing.autoRenew
+        ),
+    });
+
+    if (!plannedAutoPay.eligible) {
+        console.log("COMBINED AUTOPAY SKIPPED:", plannedAutoPay.reason);
+        return null;
+    }
+
+    // The first AutoPay charge falls on the day the paid period ends.
+    // Renewing the same active plan extends from its current expiry.
+    const previousExpiry = existing.expiresAt ? new Date(existing.expiresAt) : null;
+    const isRenewal =
+        existing.status === "active" &&
+        previousExpiry &&
+        previousExpiry.getTime() > Date.now() &&
+        normalizePlanId(existing.planId) === normalizedPlanId;
+
+    const startAt = addPlanDays(isRenewal ? previousExpiry : new Date(), months);
+
+    const orderId = new mongoose.Types.ObjectId();
+
+    const { subscription, planId: razorpayPlanId } =
+        await createCombinedAutoPaySubscription({
+            userId,
+            orderId,
+            planId: normalizedPlanId,
+            planName: plan.name,
+            months,
+            recurringAmount: plannedAutoPay.recurringAmount,
+            recurringPaise: plannedAutoPay.recurringPaise,
+            upfrontPaise: plannedAutoPay.upfrontPaise,
+            startAt,
+            includedAddons: plannedAutoPay.includedAddons,
+            upfrontLabel: `${plan.name} Plan - ${months} month${months > 1 ? "s" : ""}`,
+        });
+
+    const dbOrder = await Order.create({
+        _id: orderId,
+        userId,
+        orderType: "subscription",
+        planId: normalizedPlanId,
+        planName: plan.name,
+        amount: totalAmount,
+        planAmount: planAmountAfterVoucher,
+        voucherCode: appliedVoucherCode,
+        voucherDiscount,
+        setupFee,
+        tax,
+        currency: curr,
+        period: months,
+        periodLabel: periodLabel || `${months} month${months > 1 ? "s" : ""}`,
+        addons: calculatedAddons,
+        paymentStatus: "pending",
+        razorpayOrderId: "",
+        razorpaySubscriptionId: subscription.id,
+        country: country || "",
+    });
+
+    return {
+        id: subscription.id,
+        amount: plannedAutoPay.upfrontPaise,
+        currency: curr,
+        dbOrderId: dbOrder._id.toString(),
+        orderType: "subscription",
+        totalAmount,
+        planAmount: planAmountAfterVoucher,
+        voucherCode: appliedVoucherCode,
+        voucherDiscount,
+        setupFee,
+        tax,
+        originalPlanAmount: calculation.originalAmount,
+        discountPercentage: calculation.discountPercentage,
+        discountAmount: calculation.discountAmount,
+        autoPay: {
+            mode: "combined",
+            subscriptionId: subscription.id,
+            keyId: process.env.RAZORPAY_KEY_ID,
+            recurringAmount: plannedAutoPay.recurringAmount,
+            razorpayPlanId,
+            startAt: startAt.toISOString(),
+        },
+    };
+}
+
 exports.createOrder = async (req, res) => {
     try {
         const userId = getUserId(req);
@@ -1233,6 +1349,7 @@ exports.createOrder = async (req, res) => {
             quantity = 1,
             selectedAddons = [],
             voucherCode = "",
+            enableAutoPay = false,
         } = req.body;
 
         const curr =
@@ -1646,6 +1763,44 @@ exports.createOrder = async (req, res) => {
 
         const razorpayAmount = Math.round(totalAmount * 100);
 
+        // SINGLE CHECKOUT: payment + AutoPay mandate in one Razorpay popup.
+        // Any problem here falls back to the normal two-step flow below.
+        if (enableAutoPay === true && process.env.AUTOPAY_ENABLED === "true") {
+            try {
+                const combined = await createCombinedCheckout({
+                    user,
+                    userId,
+                    plan,
+                    normalizedPlanId,
+                    months,
+                    curr,
+                    periodLabel,
+                    country,
+                    calculation,
+                    calculatedAddons,
+                    appliedVoucherCode,
+                    voucherDiscount,
+                    planAmountAfterVoucher,
+                    setupFee,
+                    addonsAmount,
+                    tax,
+                    totalAmount,
+                });
+
+                if (combined) {
+                    return res.status(200).json({
+                        success: true,
+                        order: combined,
+                    });
+                }
+            } catch (error) {
+                console.error("COMBINED AUTOPAY CHECKOUT FALLBACK:", {
+                    message: error?.message,
+                    description: error?.error?.description,
+                });
+            }
+        }
+
         const razorpayOrder = await razorpay.orders.create({
             amount: razorpayAmount,
             currency: curr,
@@ -1729,16 +1884,93 @@ exports.createOrder = async (req, res) => {
 };
 
 
+/*
+ * After a single-checkout payment: switch AutoPay on for the user. Safe to
+ * run more than once.
+ */
+async function finalizeCombinedAutoPay(order, paymentId) {
+    let razorpayPlanId = "";
+
+    try {
+        const remote = await razorpay.subscriptions.fetch(
+            order.razorpaySubscriptionId
+        );
+        razorpayPlanId = String(remote?.plan_id || "");
+    } catch (error) {
+        console.error("COMBINED AUTOPAY PLAN LOOKUP FAILED:", error?.message);
+    }
+
+    const set = {
+        "subscription.autoRenew": true,
+        "subscription.autoRenewStatus": "active",
+        "subscription.autoRenewAuthorizedAt": new Date(),
+        "subscription.lastRenewalPaymentId": String(paymentId || ""),
+        "subscription.razorpaySubscriptionId": order.razorpaySubscriptionId,
+    };
+
+    if (razorpayPlanId) {
+        set["subscription.razorpayPlanId"] = razorpayPlanId;
+    }
+
+    // Only the subscription this order activated may be switched on.
+    await User.updateOne(
+        {
+            _id: order.userId,
+            "subscription.orderId": order._id,
+        },
+        { $set: set }
+    );
+
+    return User.findById(order.userId);
+}
+
+// Settles a single-checkout payment without a browser (used by the webhook).
+exports.settleCombinedPayment = async ({ paymentId, subscriptionId }) => {
+    const signature = crypto
+        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+        .update(`${paymentId}|${subscriptionId}`)
+        .digest("hex");
+
+    let status = 200;
+    let body = null;
+    const res = {
+        status(code) {
+            status = code;
+            return this;
+        },
+        json(payload) {
+            body = payload;
+            return this;
+        },
+    };
+
+    await exports.verifyPayment(
+        {
+            body: {
+                razorpay_payment_id: paymentId,
+                razorpay_subscription_id: subscriptionId,
+                razorpay_signature: signature,
+            },
+        },
+        res
+    );
+
+    return { status, body };
+};
+
 exports.verifyPayment = async (req, res) => {
     try {
         const {
-            razorpay_order_id,
             razorpay_payment_id,
             razorpay_signature,
+            razorpay_subscription_id,
         } = req.body;
+        let { razorpay_order_id } = req.body;
+
+        const isCombined = Boolean(razorpay_subscription_id);
 
         if (
-            !razorpay_order_id ||
+            (!isCombined && !razorpay_order_id) ||
             !razorpay_payment_id ||
             !razorpay_signature
         ) {
@@ -1748,34 +1980,153 @@ exports.verifyPayment = async (req, res) => {
             });
         }
 
-        // Verify Razorpay signature
-        const generatedSignature = crypto
-            .createHmac(
-                "sha256",
-                process.env.RAZORPAY_KEY_SECRET
-            )
-            .update(
-                `${razorpay_order_id}|${razorpay_payment_id}`
-            )
-            .digest("hex");
+        let order;
 
-        if (generatedSignature !== razorpay_signature) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid payment signature",
+        if (isCombined) {
+            // Single checkout: payment + AutoPay mandate.
+            if (
+                !verifySubscriptionSignature({
+                    paymentId: razorpay_payment_id,
+                    subscriptionId: razorpay_subscription_id,
+                    signature: razorpay_signature,
+                    secret: process.env.RAZORPAY_KEY_SECRET,
+                })
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid payment signature",
+                });
+            }
+
+            order = await Order.findOne({
+                razorpaySubscriptionId: razorpay_subscription_id,
             });
-        }
 
-        // Find the order using Razorpay order ID
-        const order = await Order.findOne({
-            razorpayOrderId: razorpay_order_id,
-        });
+            if (!order) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Order not found",
+                });
+            }
 
-        if (!order) {
-            return res.status(404).json({
-                success: false,
-                message: "Order not found",
+            if (order.paymentStatus !== "paid") {
+                // Confirm with Razorpay itself; the mandate can take a
+                // moment to show as authenticated.
+                let check = { ok: false, reason: "not_checked" };
+
+                for (let attempt = 0; attempt < 5; attempt += 1) {
+                    const [payment, subscription] = await Promise.all([
+                        razorpay.payments.fetch(razorpay_payment_id),
+                        razorpay.subscriptions.fetch(razorpay_subscription_id),
+                    ]);
+
+                    check = validateCombinedPayment({
+                        order,
+                        payment,
+                        subscription,
+                        subscriptionId: razorpay_subscription_id,
+                    });
+
+                    if (check.ok || !check.retryable) break;
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                }
+
+                if (!check.ok) {
+                    console.error("COMBINED PAYMENT NOT CONFIRMED:", {
+                        orderId: String(order._id),
+                        reason: check.reason,
+                    });
+
+                    return res.status(400).json({
+                        success: false,
+                        message:
+                            "Payment could not be confirmed yet. If money was deducted, please contact support before retrying.",
+                    });
+                }
+
+                // Only one of (browser verify, webhook) may settle the order.
+                const claimed = await Order.findOneAndUpdate(
+                    {
+                        _id: order._id,
+                        paymentStatus: "pending",
+                        $or: [
+                            { settlementLockedAt: null },
+                            {
+                                settlementLockedAt: {
+                                    $lt: new Date(Date.now() - 60 * 1000),
+                                },
+                            },
+                        ],
+                    },
+                    { $set: { settlementLockedAt: new Date() } },
+                    { new: true }
+                );
+
+                if (claimed) {
+                    order = claimed;
+                } else {
+                    // The other side is settling it: wait for the result.
+                    let settledUser = null;
+
+                    for (let attempt = 0; attempt < 20; attempt += 1) {
+                        await new Promise((resolve) => setTimeout(resolve, 1000));
+                        const fresh = await Order.findById(order._id);
+                        settledUser = await User.findById(order.userId);
+
+                        if (
+                            fresh &&
+                            fresh.paymentStatus === "paid" &&
+                            String(settledUser?.subscription?.orderId || "") ===
+                                String(order._id)
+                        ) {
+                            order = fresh;
+                            break;
+                        }
+
+                        settledUser = null;
+                    }
+
+                    if (!settledUser) {
+                        return res.status(409).json({
+                            success: false,
+                            message:
+                                "Your payment is being processed. Please refresh the dashboard in a minute before retrying.",
+                        });
+                    }
+                }
+            }
+
+            razorpay_order_id = order.razorpayOrderId || "";
+        } else {
+            // Verify Razorpay signature
+            const generatedSignature = crypto
+                .createHmac(
+                    "sha256",
+                    process.env.RAZORPAY_KEY_SECRET
+                )
+                .update(
+                    `${razorpay_order_id}|${razorpay_payment_id}`
+                )
+                .digest("hex");
+
+            if (generatedSignature !== razorpay_signature) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid payment signature",
+                });
+            }
+
+            // Find the order using Razorpay order ID
+            order = await Order.findOne({
+                razorpayOrderId: razorpay_order_id,
             });
+
+            if (!order) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Order not found",
+                });
+            }
         }
 
         /**
@@ -1967,6 +2318,14 @@ exports.verifyPayment = async (req, res) => {
                         order
                     );
                 }
+
+                if (isCombined) {
+                    user =
+                        (await finalizeCombinedAutoPay(
+                            order,
+                            razorpay_payment_id
+                        )) || user;
+                }
             }
 
             return res.status(200).json({
@@ -2044,6 +2403,13 @@ exports.verifyPayment = async (req, res) => {
             user = await activatePaidOrder(
                 order
             );
+
+            if (isCombined) {
+                user = await finalizeCombinedAutoPay(
+                    order,
+                    razorpay_payment_id
+                );
+            }
         }
 
         /**
