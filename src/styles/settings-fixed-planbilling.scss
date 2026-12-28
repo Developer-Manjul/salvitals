@@ -1510,3 +1510,29 @@
         width: 100%;
     }
 }
+.billing-history-actions {
+    display: flex;
+    gap: 8px;
+
+    button {
+        width: 34px;
+        height: 34px;
+        border: 1px solid #dbe3ea;
+        border-radius: 10px;
+        background: #fff;
+        color: #236c73;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+
+        &:hover:not(:disabled) {
+            background: #eef7f7;
+        }
+
+        &:disabled {
+            opacity: 0.5;
+            cursor: wait;
+        }
+    }
+}

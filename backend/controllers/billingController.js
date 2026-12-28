@@ -6,6 +6,7 @@ const { hasPaidSetupFee } = require("../utils/setupFee");
 const TeamMember = require("../models/TeamMember");
 const AIUsage = require("../models/AIUsage");
 const PharmacyInvoice = require("../models/PharmacyInvoice");
+const { buildInvoicePdf } = require("../utils/billingInvoicePdf");
 
 const {
     getContactLimit,
@@ -940,6 +941,53 @@ exports.getCurrentBilling = async (req, res) => {
 };
 
 
+
+exports.downloadInvoicePdf = async (req, res) => {
+    try {
+        const context = await requireBillingPermission(req, res);
+
+        if (!context) {
+            return;
+        }
+
+        const ownerId = context.workspaceOwnerId;
+        const orderId = String(req.params.orderId || "");
+
+        if (!/^[a-f\d]{24}$/i.test(orderId)) {
+            return res.status(400).json({ success: false, message: "Invalid invoice." });
+        }
+
+        // Only the workspace owner's own paid orders can be downloaded.
+        const order = await Order.findOne({
+            _id: orderId,
+            userId: ownerId,
+            paymentStatus: "paid",
+        }).lean();
+
+        if (!order) {
+            return res.status(404).json({ success: false, message: "Invoice not found." });
+        }
+
+        const user = await User.findById(ownerId)
+            .select("name email clinicName addons")
+            .lean();
+
+        const pdf = await buildInvoicePdf({ order, user });
+        const safeName = String(order.invoiceNumber || order._id).replace(/[^\w.-]/g, "_");
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+            "Content-Disposition",
+            `${req.query.download === "1" ? "attachment" : "inline"}; filename="${safeName}.pdf"`
+        );
+        res.setHeader("Cache-Control", "private, no-store");
+
+        return res.send(pdf);
+    } catch (error) {
+        console.error("DOWNLOAD INVOICE PDF ERROR:", error);
+        return res.status(500).json({ success: false, message: "Unable to generate invoice." });
+    }
+};
 
 exports.getPlans =
     async (req, res) => {

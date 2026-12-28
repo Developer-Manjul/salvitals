@@ -2039,6 +2039,39 @@ const period = Number(rawPeriod);
     return match ? `${match[1]} months` : String(cycle);
   };
 
+  const [invoiceBusyId, setInvoiceBusyId] = useState("");
+
+  // View opens the PDF in a new tab; Download saves it as a file.
+  const openInvoice = async (item, download) => {
+    const viewTab = download ? null : window.open("", "_blank");
+    setInvoiceBusyId(item.id + (download ? ":d" : ":v"));
+    try {
+      const response = await fetch(
+        `${getApiBaseUrl()}/api/billing/invoice/${item.id}/pdf${download ? "?download=1" : ""}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } }
+      );
+      if (!response.ok) throw new Error("Unable to load the invoice.");
+      const blob = new Blob([await response.blob()], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${item.invoiceNumber || "invoice"}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } else if (viewTab) {
+        viewTab.location.href = url;
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      if (viewTab) viewTab.close();
+      window.alert(error.message || "Unable to load the invoice.");
+    } finally {
+      setInvoiceBusyId("");
+    }
+  };
+
   const formatDate = (value) => {
     if (!value) return "-";
     const date = new Date(value);
@@ -2252,6 +2285,9 @@ const billingHistory = billing?.billingHistory || [];
     });
   }
 
+  const whatsappTotal = Number(whatsappAddon.freeQuota ?? 200) + Number(whatsappAddon.quota || 0);
+  const whatsappUsed = Number(whatsappAddon.freeUsed || 0) + Number(whatsappAddon.used || 0);
+
   const usageItems = [
     {
       id: "contacts",
@@ -2283,6 +2319,20 @@ const billingHistory = billing?.billingHistory || [];
       icon: "♙",
       tone: "green",
     },
+    ...(isActive
+      ? [
+          {
+            id: "whatsapp",
+            label: "WhatsApp Lead Notifications",
+            used: whatsappUsed,
+            limit: whatsappTotal,
+            remaining: Math.max(whatsappTotal - whatsappUsed, 0),
+            percentage: getPercentage(whatsappUsed, whatsappTotal),
+            icon: "✉",
+            tone: "green",
+          },
+        ]
+      : []),
   ];
 
   const allUsageItems = [
@@ -2935,10 +2985,10 @@ const billingHistory = billing?.billingHistory || [];
           <div className="plan-billing-section-title"><div><h3>Billing History</h3><p>Your successful plan and add-on payments.</p></div></div>
           <div className="billing-history-table-wrap">
             <table className="billing-history-table">
-              <thead><tr><th>Invoice</th><th>Purchase Date</th><th>Plan / Add-on</th><th>Amount</th><th>GST</th><th>Total</th><th>Status</th></tr></thead>
+              <thead><tr><th>Invoice</th><th>Purchase Date</th><th>Plan / Add-on</th><th>Amount</th><th>GST</th><th>Total</th><th>Status</th><th>Invoice</th></tr></thead>
               <tbody>
                 {billingHistory.length === 0 ? (
-                  <tr><td colSpan="7" className="billing-history-empty">No billing history available.</td></tr>
+                  <tr><td colSpan="8" className="billing-history-empty">No billing history available.</td></tr>
                 ) : (
                   billingHistory.map((item) => (
                     <tr key={item.id}>
@@ -2949,6 +2999,12 @@ const billingHistory = billing?.billingHistory || [];
                       <td>{formatMoney(item.tax || 0, item.currency)}</td>
                       <td><strong>{formatMoney(item.total || item.amount || 0, item.currency)}</strong></td>
                       <td><span className="billing-history-status">Active</span></td>
+                      <td>
+                        <div className="billing-history-actions">
+                          <button type="button" title="View invoice" aria-label="View invoice" disabled={Boolean(invoiceBusyId)} onClick={() => openInvoice(item, false)}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
+                          <button type="button" title="Download invoice PDF" aria-label="Download invoice PDF" disabled={Boolean(invoiceBusyId)} onClick={() => openInvoice(item, true)}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg></button>
+                        </div>
+                      </td>
                     </tr>
                   ))
                 )}

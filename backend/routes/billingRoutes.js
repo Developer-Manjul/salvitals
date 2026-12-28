@@ -4,6 +4,7 @@ const {
   getCurrentBilling,
   getPlans,
   getSubscriptionStatus,
+  downloadInvoicePdf,
 } = require("../controllers/billingController");
 
 
@@ -17,6 +18,7 @@ const router = express.Router();
 
 router.get("/current", getCurrentBilling);
 router.get("/plans", getPlans);
+router.get("/invoice/:orderId/pdf", downloadInvoicePdf);
 router.get("/subscription-status", getSubscriptionStatus);
 
 router.get("/autopay/status", getAutoPayStatus);
