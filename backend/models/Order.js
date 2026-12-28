@@ -216,6 +216,12 @@ const orderSchema = new mongoose.Schema(
 
         // Short lock so the browser verify and the webhook cannot both
         // activate the same single-checkout order.
+        // Set once this order's free WhatsApp credits were added.
+        whatsappFreeGranted: {
+            type: Boolean,
+            default: false,
+        },
+
         settlementLockedAt: {
             type: Date,
             default: null,

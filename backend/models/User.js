@@ -91,6 +91,13 @@ const whatsappLeadsSchema = new mongoose.Schema(
             default: 0,
         },
 
+        // Months of paid plan that have already earned free credits
+        // (200 credits per month; the first 200 are the base freeQuota).
+        freeGrantedMonths: {
+            type: Number,
+            default: 0,
+        },
+
         months: {
             type: Number,
             default: 0,

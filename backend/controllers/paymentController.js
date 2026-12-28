@@ -442,6 +442,8 @@ async function sendInvoiceIfNeeded(
 }
 
 
+const WHATSAPP_FREE_CREDITS_PER_MONTH = 200;
+
 async function activateSubscription(order) {
     const user = await User.findById(order.userId);
 
@@ -532,8 +534,8 @@ async function activateSubscription(order) {
         setupFeePaid,
     };
 
-    // WhatsApp free credits are one-time credits.
-    // Preserve existing usage on renewal, expiry or reactivation.
+    // WhatsApp free credits: reset on each plan purchase/renewal (below).
+    // Reactivating the same order never resets them again.
     const whatsappAddon = user.addons?.whatsapp_leads;
 
     if (whatsappAddon) {
@@ -544,6 +546,23 @@ async function activateSubscription(order) {
         whatsappAddon.freeUsed = Number(
             whatsappAddon.freeUsed ?? 0
         );
+
+        // Free credits reset on every plan purchase or renewal:
+        // 200 per month bought (1 month = 200, 3 months = 600), usage
+        // back to 0. Applied once per order.
+        const grant = await Order.updateOne(
+            {
+                _id: order._id,
+                whatsappFreeGranted: { $ne: true },
+            },
+            { $set: { whatsappFreeGranted: true } }
+        );
+
+        if (grant.modifiedCount === 1) {
+            whatsappAddon.freeQuota =
+                WHATSAPP_FREE_CREDITS_PER_MONTH * period;
+            whatsappAddon.freeUsed = 0;
+        }
     }
 
     // Activate add-ons purchased with the subscription.
