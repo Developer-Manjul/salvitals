@@ -107,6 +107,14 @@ process.env.WHATSAPP_PHONE_NUMBER_ID = "p";
 
 const svc = require("../services/followUpReminderService");
 
+// The plan check reads the database; these tests use in-memory fakes.
+const planAccess = require("../utils/subscriptionAccess");
+let planActive = true;
+planAccess.isWorkspacePlanActive = async () => planActive;
+const setPlanActive = (value) => {
+  planActive = value;
+};
+
 const OWNER_A = oid(1), OWNER_B = oid(2);
 const recipientA = "1111111111" + "00";
 const T = new Date("2026-12-26T06:32:00.000Z"); // 12:02 PM IST
@@ -115,7 +123,7 @@ const cycle = (ms, owner) => svc.runFollowUpReminderCycle(at(ms), owner, () => a
 
 function reset() {
   leads.length = 0; reminders.length = 0; sent.length = 0; releases.length = 0;
-  quotaLeft = 100; seq = 0; indexOk = true;
+  quotaLeft = 100; seq = 0; indexOk = true; planActive = true;
   sendBehaviour = async () => ({ data: { messages: [{ id: `wamid.${sent.length}` }] } });
   settingsByUser = {
     [OWNER_A]: { enabled: true, recipientNumber: recipientA, timezone: "Asia/Kolkata" },
@@ -397,4 +405,14 @@ test("empty lead fields get safe fallbacks (Meta rejects empty parameters)", asy
   await cycle(1000);
   const params = sent[0].template.components[0].parameters.map((p) => p.text);
   assert.deepEqual(params.slice(0, 3), ["Asha Kumar", "Not provided", "Not specified"]);
+});
+
+test("expired plan: no reminder is sent; after renewal old reminders are not sent late", async () => {
+  reset(); addLead();
+  setPlanActive(false);
+  await cycle(3000);
+  assert.equal(sent.length, 0, "nothing sent while the plan is inactive");
+  setPlanActive(true);
+  await cycle(6000);
+  assert.equal(sent.length, 0, "the stopped reminder is not revived after renewal");
 });

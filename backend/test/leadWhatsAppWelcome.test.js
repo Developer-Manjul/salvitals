@@ -10,6 +10,14 @@ const {
   isExplicitWhatsAppOptIn,
 } = require("../utils/whatsappConsent");
 const welcomeService = require("../services/leadWhatsAppService");
+
+// The plan check reads the database; these tests use in-memory fakes.
+const planAccess = require("../utils/subscriptionAccess");
+let planActive = true;
+planAccess.isWorkspacePlanActive = async () => planActive;
+const setPlanActive = (value) => {
+  planActive = value;
+};
 const meta = require("../services/metaService");
 const User = require("../models/User");
 const Lead = require("../models/Lead");
@@ -680,4 +688,15 @@ test.after(() => {
     process.env.META_TOKEN_ENCRYPTION_KEY = originalEncryptionKey;
   }
 
+});
+
+test("expired plan: no WhatsApp notification or customer welcome is sent", async () => {
+  setPlanActive(false);
+  try {
+    const lead = { _id: "507f1f77bcf86cd799439011", userId: "507f1f77bcf86cd799439012", source: "meta", phone: "9876543210" };
+    assert.deepEqual(await welcomeService.sendLeadWhatsAppNotification(lead), { sent: false, reason: "plan_inactive" });
+    assert.deepEqual(await welcomeService.sendLeadWhatsAppWelcome(lead), { sent: false, reason: "plan_inactive" });
+  } finally {
+    setPlanActive(true);
+  }
 });

@@ -1,4 +1,5 @@
 const axios = require("axios");
+const subscriptionAccess = require("../utils/subscriptionAccess");
 const User = require("../models/User");
 const LeadWhatsAppSetting = require("../models/LeadWhatsAppSetting");
 const LeadWhatsAppDelivery = require("../models/LeadWhatsAppDelivery");
@@ -240,6 +241,13 @@ async function sendLeadWhatsAppNotification(lead) {
         return {
             sent: false,
             reason: "invalid_lead",
+        };
+    }
+
+    if (!(await subscriptionAccess.isWorkspacePlanActive(lead.userId))) {
+        return {
+            sent: false,
+            reason: "plan_inactive",
         };
     }
 
@@ -792,6 +800,10 @@ async function sendLeadWhatsAppWelcome(lead, { allowAutomatic = true } = {}) {
         normalizeLeadSource(lead.source).toLowerCase() === "manual"
     ) {
         return { sent: false, reason: "manual_lead" };
+    }
+
+    if (!(await subscriptionAccess.isWorkspacePlanActive(lead.userId))) {
+        return { sent: false, reason: "plan_inactive" };
     }
 
     const automationSettings = await WhatsAppAutomationSettings.findOne({

@@ -20,6 +20,7 @@ import Pharmacy from "../components/Pharmacy";
 import AIAssistant from "./AIAssistant";
 import MetaIntegrationPanel from "./MetaIntegrationPanel";
 import SubscriptionExpiredModal from "../components/SubscriptionExpiredModal";
+import PlanRequiredGate from "../components/PlanRequiredGate";
 
 import MetaInbox from "./MetaInbox";
 import WhatsAppInbox from "./WhatsAppInbox";
@@ -803,6 +804,9 @@ export default function Dashboard() {
   const [expiredSubscription, setExpiredSubscription] =
     useState(null);
 
+  // True for accounts that never bought a plan: they only see plan selection.
+  const [needsPlan, setNeedsPlan] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -834,6 +838,7 @@ export default function Dashboard() {
         setExpiredSubscription(
           data.expired ? data.subscription || {} : null
         );
+        setNeedsPlan(Boolean(data.noPlan));
       } catch (error) {
         console.error("SUBSCRIPTION STATUS ERROR:", error);
       }
@@ -1955,6 +1960,16 @@ export default function Dashboard() {
     user?.logo ||
     user?.businessLogo ||
     "";
+
+  if (needsPlan) {
+    return (
+      <PlanRequiredGate
+        userName={userName}
+        canPurchase={hasPermission("billing.view")}
+        onLogout={handleLogout}
+      />
+    );
+  }
 
   return (
     <>

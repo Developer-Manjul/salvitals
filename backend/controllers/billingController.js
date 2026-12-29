@@ -1144,6 +1144,7 @@ exports.getSubscriptionStatus = async (req, res) => {
         return res.status(200).json({
             success: true,
             expired: Boolean(access.expired),
+            noPlan: Boolean(access.noPlan),
             subscription: access.active
                 ? {
                     planId: planId === "custom" ? "enterprise" : planId,

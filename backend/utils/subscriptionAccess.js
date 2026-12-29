@@ -1,7 +1,8 @@
 // Single place that decides whether a workspace's subscription has expired.
 // Statuses follow User.subscription.status: none | active | expired | cancelled.
-// "none" with no plan history is a workspace that never subscribed; it is not
-// treated as expired, so new accounts are not locked out of plan selection.
+// "none" with no plan history is a workspace that never subscribed. It is
+// not "expired" (noPlan: true instead): paid API routes stay blocked for it,
+// while billing, payment and auth routes stay open so it can pick a plan.
 
 const User = require("../models/User");
 const Order = require("../models/Order");
@@ -51,8 +52,10 @@ const evaluateSubscription = (owner, now = Date.now()) => {
         };
     }
 
+    // Never bought a plan: not "expired", but the workspace only gets plan
+    // selection until a plan is bought.
     if (!hadSubscription(subscription)) {
-        return { expired: false };
+        return { expired: false, noPlan: true };
     }
 
     return {
@@ -102,12 +105,27 @@ const getWorkspaceSubscriptionAccess = async (ownerId) => {
 
     let result = evaluateSubscription(owner);
 
-    if (result.expired && (await recoverFromPaidOrder(ownerId))) {
+    if ((result.expired || result.noPlan) && (await recoverFromPaidOrder(ownerId))) {
         owner = await User.findById(ownerId).select("role subscription").lean();
         result = evaluateSubscription(owner);
     }
 
     return result;
+};
+
+// For background work (automatic WhatsApp messages, reminders, ...): true
+// while the workspace has an active plan. Expired or never-bought workspaces
+// get false and the work simply does not run; renewing turns it back on.
+// A lookup failure never blocks anything.
+const isWorkspacePlanActive = async (ownerId) => {
+    try {
+        const access = await getWorkspaceSubscriptionAccess(ownerId);
+
+        return !access.expired && !access.noPlan;
+    } catch (error) {
+        console.error("PLAN ACTIVE CHECK ERROR:", error.message);
+        return true;
+    }
 };
 
 // Blocks paid API routes for workspaces with an expired subscription.
@@ -126,6 +144,14 @@ const requireActiveSubscription = async (req, res, next) => {
         const access = await getWorkspaceSubscriptionAccess(
             context.workspaceOwnerId
         );
+
+        if (access.noPlan) {
+            return res.status(403).json({
+                success: false,
+                code: "SUBSCRIPTION_REQUIRED",
+                message: "Please choose a plan to continue.",
+            });
+        }
 
         if (!access.expired) return next();
 
@@ -149,5 +175,6 @@ const requireActiveSubscription = async (req, res, next) => {
 module.exports = {
     evaluateSubscription,
     getWorkspaceSubscriptionAccess,
+    isWorkspacePlanActive,
     requireActiveSubscription,
 };

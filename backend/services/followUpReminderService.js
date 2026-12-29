@@ -1,4 +1,5 @@
 const axios = require("axios");
+const subscriptionAccess = require("../utils/subscriptionAccess");
 
 const Lead = require("../models/Lead");
 const LeadWhatsAppSetting = require("../models/LeadWhatsAppSetting");
@@ -224,6 +225,12 @@ async function deliverReminder(
     const dueAt = stage === 1 ? reminder.scheduledFor : reminder.nextDueAt;
     if (now.getTime() - new Date(dueAt).getTime() > catchUpMs()) {
         return stop(reminder, owner, "skipped", "missed_window");
+    }
+
+    // No active plan (expired / never bought): nothing is sent. Renewing does
+    // not send old reminders, they count as missed.
+    if (!(await subscriptionAccess.isWorkspacePlanActive(reminder.userId))) {
+        return stop(reminder, owner, "skipped", "plan_inactive");
     }
 
     // Always the owner's own settings: reminders never cross workspaces.
