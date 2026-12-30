@@ -12,6 +12,7 @@ const {
     getAutoPayStatus,
     createAutoPaySubscription,
     verifyAutoPayAuthorization,
+    cancelAutoPay,
 } = require("../controllers/autoPayController");
 
 const router = express.Router();
@@ -23,6 +24,7 @@ router.get("/subscription-status", getSubscriptionStatus);
 
 router.get("/autopay/status", getAutoPayStatus);
 router.post("/autopay/subscribe", createAutoPaySubscription);
+router.post("/autopay/cancel", cancelAutoPay);
 
 router.post(
     "/autopay/verify",

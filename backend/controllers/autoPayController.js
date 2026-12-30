@@ -78,6 +78,45 @@ exports.getAutoPayStatus = async (req, res) => {
             });
         }
 
+        // If the subscription was cancelled directly in Razorpay (or the
+        // webhook was missed), switch AutoPay off here too.
+        if (
+            user.subscription?.autoRenew === true &&
+            user.subscription?.razorpaySubscriptionId
+        ) {
+            try {
+                const remote = await razorpay.subscriptions.fetch(
+                    user.subscription.razorpaySubscriptionId
+                );
+                const remoteStatus = String(remote?.status || "").toLowerCase();
+
+                if (
+                    ["cancelled", "completed", "expired", "halted", "paused"].includes(
+                        remoteStatus
+                    )
+                ) {
+                    const nextStatus =
+                        remoteStatus === "halted" || remoteStatus === "paused"
+                            ? "halted"
+                            : "cancelled";
+
+                    await User.updateOne(
+                        { _id: user._id },
+                        {
+                            $set: {
+                                "subscription.autoRenew": false,
+                                "subscription.autoRenewStatus": nextStatus,
+                            },
+                        }
+                    );
+                    user.subscription.autoRenew = false;
+                    user.subscription.autoRenewStatus = nextStatus;
+                }
+            } catch (syncError) {
+                console.error("AUTOPAY STATUS SYNC FAILED:", syncError?.message);
+            }
+        }
+
         const subscription = user.subscription || {};
 
         // 3. Normalize AutoPay status
@@ -127,6 +166,81 @@ exports.getAutoPayStatus = async (req, res) => {
 };
 
 
+
+exports.cancelAutoPay = async (req, res) => {
+    try {
+        const context = await getWorkspaceContext(req);
+
+        if (!context?.workspaceOwnerId) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required.",
+            });
+        }
+
+        const user = await User.findById(context.workspaceOwnerId).select(
+            "subscription"
+        );
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "Workspace owner not found.",
+            });
+        }
+
+        const subscriptionId = user.subscription?.razorpaySubscriptionId || "";
+
+        if (subscriptionId) {
+            try {
+                await razorpay.subscriptions.cancel(subscriptionId, false);
+            } catch (cancelError) {
+                // Already cancelled/completed on Razorpay's side is fine.
+                const description = String(
+                    cancelError?.error?.description || cancelError?.message || ""
+                ).toLowerCase();
+
+                const alreadyDone =
+                    description.includes("cancel") ||
+                    description.includes("complete") ||
+                    description.includes("expired") ||
+                    description.includes("not in");
+
+                if (!alreadyDone) {
+                    console.error("AUTOPAY CANCEL FAILED:", cancelError);
+
+                    return res.status(502).json({
+                        success: false,
+                        message:
+                            "Unable to turn off AutoPay right now. Please try again.",
+                    });
+                }
+            }
+        }
+
+        await User.updateOne(
+            { _id: user._id },
+            {
+                $set: {
+                    "subscription.autoRenew": false,
+                    "subscription.autoRenewStatus": "cancelled",
+                },
+            }
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "AutoPay turned off.",
+        });
+    } catch (error) {
+        console.error("CANCEL AUTOPAY ERROR:", error?.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to turn off AutoPay.",
+        });
+    }
+};
 
 async function getOrCreateAutoPayPlan({
     planKey,

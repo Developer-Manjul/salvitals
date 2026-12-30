@@ -1757,6 +1757,47 @@ const loadAutoPayStatus = async () => {
 
 
 
+const handleDisableAutoPay = async () => {
+  if (autoPayLoading) return;
+
+  if (
+    !window.confirm(
+      "Turn off AutoPay? Your plan will not renew automatically after it expires."
+    )
+  ) {
+    return;
+  }
+
+  try {
+    setError("");
+    setAutoPayLoading(true);
+
+    const token = getToken();
+    const response = await fetch(
+      `${getApiBaseUrl()}/api/billing/autopay/cancel`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Unable to turn off AutoPay.");
+    }
+
+    setAutoPay((previous) => ({
+      ...previous,
+      enabled: false,
+      status: "cancelled",
+    }));
+  } catch (err) {
+    setError(err.message || "Unable to turn off AutoPay.");
+  } finally {
+    setAutoPayLoading(false);
+  }
+};
+
 const handleSettingsAutoPay = async () => {
   if (autoPayLoading) return;
 
@@ -2518,7 +2559,12 @@ const billingHistory = billing?.billingHistory || [];
                     checked={autoPay.enabled}
                     disabled={autoPayLoading}
                     onChange={() => {
-                      if (autoPay.enabled || autoPayLoading) {
+                      if (autoPayLoading) {
+                        return;
+                      }
+
+                      if (autoPay.enabled) {
+                        handleDisableAutoPay();
                         return;
                       }
 
