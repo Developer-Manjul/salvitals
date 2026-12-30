@@ -1662,6 +1662,7 @@ function PlanBillingContent() {
   expiresAt: null,
 });
 const [autoPayLoading, setAutoPayLoading] = useState(false);
+const [autoPayConfirmOpen, setAutoPayConfirmOpen] = useState(false);
   const [addonQuantity, setAddonQuantity] = useState({
     contacts: 1,
     ai_chat: 1,
@@ -1759,14 +1760,6 @@ const loadAutoPayStatus = async () => {
 
 const handleDisableAutoPay = async () => {
   if (autoPayLoading) return;
-
-  if (
-    !window.confirm(
-      "Turn off AutoPay? Your plan will not renew automatically after it expires."
-    )
-  ) {
-    return;
-  }
 
   try {
     setError("");
@@ -2513,6 +2506,99 @@ const billingHistory = billing?.billingHistory || [];
                 background: "#ffffff",
               }}
             >
+              {autoPayConfirmOpen && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(15, 23, 42, 0.45)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    zIndex: 9999,
+                    padding: "16px",
+                  }}
+                  onClick={() => setAutoPayConfirmOpen(false)}
+                >
+                  <div
+                    onClick={(event) => event.stopPropagation()}
+                    style={{
+                      background: "#ffffff",
+                      borderRadius: "14px",
+                      padding: "24px",
+                      width: "100%",
+                      maxWidth: "400px",
+                      boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "17px",
+                        fontWeight: 700,
+                        color: "#17313a",
+                        marginBottom: "8px",
+                      }}
+                    >
+                      Turn off AutoPay?
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "14px",
+                        lineHeight: 1.6,
+                        color: "#4a5568",
+                        marginBottom: "20px",
+                      }}
+                    >
+                      Are you sure? Your plan will not renew automatically
+                      when it expires. You can turn AutoPay on again anytime.
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "flex-end",
+                        gap: "10px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAutoPayConfirmOpen(false)}
+                        style={{
+                          padding: "9px 16px",
+                          borderRadius: "8px",
+                          border: "1px solid #cbd5e0",
+                          background: "#ffffff",
+                          color: "#17313a",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Keep AutoPay on
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAutoPayConfirmOpen(false);
+                          handleDisableAutoPay();
+                        }}
+                        style={{
+                          padding: "9px 16px",
+                          borderRadius: "8px",
+                          border: "none",
+                          background: "#c53030",
+                          color: "#ffffff",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Yes, turn off
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* AutoPay setting */}
               <div
                 style={{
@@ -2564,7 +2650,8 @@ const billingHistory = billing?.billingHistory || [];
                       }
 
                       if (autoPay.enabled) {
-                        handleDisableAutoPay();
+                        // Ask first - never switch off on a single click.
+                        setAutoPayConfirmOpen(true);
                         return;
                       }
 
