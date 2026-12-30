@@ -400,9 +400,17 @@ const normalizedVoucherCode = voucherCode.trim().toUpperCase();
 const totalDiscountPercent =
   { "SV-SAVE40": 40, "SV-SAVE50": 50 }[normalizedVoucherCode] || 0;
 
+// SV-OFF500: flat ₹500 off the total (before tax), new or renewal.
+const flatTotalDiscount = { "SV-OFF500": 500 }[normalizedVoucherCode] || 0;
+
 const voucherDiscount =
   voucherApplied && currency === "INR"
-    ? totalDiscountPercent
+    ? flatTotalDiscount
+      ? Math.min(
+          flatTotalDiscount,
+          Math.max(0, (discountedSubscriptionPrice || 0) + (setupCharge || 0) + selectedAddonsSubtotal)
+        )
+    : totalDiscountPercent
       ? Math.round(
           ((discountedSubscriptionPrice || 0) + (setupCharge || 0) + selectedAddonsSubtotal) *
             totalDiscountPercent
@@ -2108,7 +2116,7 @@ const handleSubscriptionPayment = async () => {
                       return;
                     }
 
-                    if (!["SV-FIRST01", "SV-RENEW500", "SV-NEW90", "SV-SAVE40", "SV-SAVE50"].includes(code)) {
+                    if (!["SV-FIRST01", "SV-RENEW500", "SV-NEW90", "SV-SAVE40", "SV-SAVE50", "SV-OFF500"].includes(code)) {
                       setVoucherApplied(false);
                       setVoucherMessage("");
                       setError("Invalid voucher code.");
@@ -2125,6 +2133,8 @@ const handleSubscriptionPayment = async () => {
                       setVoucherMessage("New user voucher applied: ₹500 off");
                     } else if (code === "SV-SAVE40") {
                       setVoucherMessage("Offer applied: 40% off total amount!");
+                    } else if (code === "SV-OFF500") {
+                      setVoucherMessage("🎉 Coupon applied! You save ₹500 on your plan.");
                     } else if (code === "SV-SAVE50") {
                       setVoucherMessage("Offer applied: 50% off total amount!");
                     } else {

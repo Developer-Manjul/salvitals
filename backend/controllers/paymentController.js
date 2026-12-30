@@ -302,6 +302,12 @@ const TOTAL_DISCOUNT_VOUCHERS = {
     "SV-SAVE50": 50,
 };
 
+// Flat amount (INR) off the whole order, before tax. Valid for new
+// purchases and renewals alike.
+const FLAT_TOTAL_DISCOUNT_VOUCHERS = {
+    "SV-OFF500": 500,
+};
+
 function calculateTax(
     subtotal,
     currency
@@ -1548,6 +1554,7 @@ exports.createOrder = async (req, res) => {
                 "SV-RENEW500",
                 "SV-NEW90",
                 ...Object.keys(TOTAL_DISCOUNT_VOUCHERS),
+                ...Object.keys(FLAT_TOTAL_DISCOUNT_VOUCHERS),
             ];
 
             if (!allowedVoucherCodes.includes(enteredVoucherCode)) {
@@ -1648,7 +1655,10 @@ exports.createOrder = async (req, res) => {
                         ) * 0.90 * 100
                     ) / 100
                 );
-            } else if (!TOTAL_DISCOUNT_VOUCHERS[enteredVoucherCode]) {
+            } else if (
+                !TOTAL_DISCOUNT_VOUCHERS[enteredVoucherCode] &&
+                !FLAT_TOTAL_DISCOUNT_VOUCHERS[enteredVoucherCode]
+            ) {
                 // Existing fixed ₹500 voucher logic
                 voucherDiscount = Math.min(
                     500,
@@ -1760,6 +1770,34 @@ exports.createOrder = async (req, res) => {
             }
 
             voucherDiscount = Math.round(voucherDiscount * 100) / 100;
+        }
+
+        const flatTotalDiscount =
+            FLAT_TOTAL_DISCOUNT_VOUCHERS[appliedVoucherCode] || 0;
+
+        if (flatTotalDiscount) {
+            // Take it off plan first, then setup fee, then add-ons, so the
+            // order and invoice lines still add up.
+            let remaining = flatTotalDiscount;
+
+            planVoucherDiscount = Math.min(
+                remaining,
+                Math.max(0, Number(calculation.discountedAmount) || 0)
+            );
+            remaining -= planVoucherDiscount;
+
+            const setupDiscount = Math.min(remaining, setupFee);
+            setupFee -= setupDiscount;
+            remaining -= setupDiscount;
+
+            for (const addon of calculatedAddons) {
+                const addonDiscount = Math.min(remaining, addon.amount);
+                addon.amount -= addonDiscount;
+                remaining -= addonDiscount;
+            }
+
+            voucherDiscount =
+                Math.round((flatTotalDiscount - remaining) * 100) / 100;
         }
 
         const addonsAmount = calculatedAddons.reduce(
@@ -2170,7 +2208,8 @@ exports.verifyPayment = async (req, res) => {
                 !["SV-FIRST01", "SV-RENEW500", "SV-NEW90"].includes(
                     normalizedCode
                 ) &&
-                !TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
+                !TOTAL_DISCOUNT_VOUCHERS[normalizedCode] &&
+                !FLAT_TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
             ) {
                 console.error(
                     "UNEXPECTED VOUCHER CODE:",
@@ -2184,7 +2223,8 @@ exports.verifyPayment = async (req, res) => {
             if (
                 normalizedCode === "SV-RENEW500" ||
                 normalizedCode === "SV-NEW90" ||
-                TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
+                TOTAL_DISCOUNT_VOUCHERS[normalizedCode] ||
+                FLAT_TOTAL_DISCOUNT_VOUCHERS[normalizedCode]
             ) {
                 return true;
             }
